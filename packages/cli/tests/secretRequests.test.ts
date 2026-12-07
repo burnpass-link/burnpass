@@ -79,13 +79,37 @@ test.each(['two words', "it's", 'say "hi"', 'line one\nline two', 'back\\slash',
     },
 );
 
-test('a reply is printed when there is nowhere to save it', async () => {
+test('a reply is copied to the clipboard and not printed when there is nowhere to save it', async () => {
     const { run, secretRequestId } = await requestSecret();
     await replyTo(run.output, 'office-guest-4417');
 
     const revealed = await runBurnPassInTest(['reveal', secretRequestId], { env });
 
+    expect(revealed.copiedToClipboard).toEqual(['office-guest-4417']);
+    expect(revealed.output).toBe('');
+    expect(revealed.notices).toBe('Copied it to your clipboard. It clears in 45 seconds.');
+});
+
+test('a reply is printed only when asked to', async () => {
+    const { run, secretRequestId } = await requestSecret();
+    await replyTo(run.output, 'office-guest-4417');
+
+    const revealed = await runBurnPassInTest(['reveal', secretRequestId, '--print'], { env });
+
     expect(revealed.output).toBe('office-guest-4417');
+    expect(revealed.copiedToClipboard).toEqual([]);
+});
+
+test('a reply is not revealed when there is no clipboard to copy it to', async () => {
+    const { run, secretRequestId } = await requestSecret();
+    await replyTo(run.output, 'office-guest-4417');
+
+    const revealed = await runBurnPassInTest(['reveal', secretRequestId], { env, hasClipboard: false });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toContain("There's no clipboard here");
+    expect(revealed.output).toBe('');
+    expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
 });
 
 test('a request with no reply yet stays saved for later', async () => {
@@ -97,7 +121,7 @@ test('a request with no reply yet stays saved for later', async () => {
 
     expect(early.exitCode).toBe(1);
     expect(early.notices).toBe("There's no reply yet.");
-    expect(later.output).toBe('office-guest-4417');
+    expect(later.copiedToClipboard).toEqual(['office-guest-4417']);
 });
 
 test('a reply is not revealed when the file it would be saved to already exists', async () => {
@@ -132,5 +156,5 @@ test('a request made elsewhere is revealed from its reply link', async () => {
         env: { ...env, XDG_CONFIG_HOME: join(workDirectory, 'another-computer') },
     });
 
-    expect(revealed.output).toBe('office-guest-4417');
+    expect(revealed.copiedToClipboard).toEqual(['office-guest-4417']);
 });

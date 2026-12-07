@@ -93,7 +93,8 @@ const askForNewPassphrase = async ({ stdin, askHiddenQuestion }: Terminal): Prom
     const confirmation = await askHiddenQuestion('Type the passphrase again: ');
 
     if (passphrase !== confirmation) throw new CommandError("The passphrases don't match.");
-    if (passphrase === '') throw new CommandError('The passphrase is empty.');
+    if (passphrase === '')
+        throw new CommandError('The passphrase is empty. Leave out --passphrase to share without one.');
 
     return passphrase;
 };

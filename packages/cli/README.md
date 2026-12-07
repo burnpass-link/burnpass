@@ -42,7 +42,7 @@ This works for links shared from the same computer, because that's where the man
 burnpass reveal "https://burnpass.link/s/abc123#..." --save-to .env --as DB_PASSWORD
 ```
 
-Quote the link so your shell keeps the part after `#`. If the secret has a passphrase, `reveal` asks for it, or reads it from `--passphrase-env NAME`. It checks with BurnPass first and only asks when the secret needs one. `--save-to` and `--as` work the same as for replies below. Revealing a share link uses it up.
+Quote the link so your shell keeps the part after `#`. If the secret has a passphrase, `reveal` asks for it, or reads it from `--passphrase-env NAME`. It checks with BurnPass first and only asks when the secret needs one. Where the secret goes works the same as for replies below. Revealing a share link uses it up.
 
 ## Ask someone for a secret
 
@@ -56,7 +56,11 @@ burnpass request "Stripe API key" --name "Sam from Northwind"
 burnpass reveal <request id> --save-to .env --as STRIPE_API_KEY
 ```
 
-Without `--as`, `--save-to` writes the reply to a new file. Without `--save-to`, the reply is printed. A reply can be revealed once.
+Without `--as`, `--save-to` writes the reply to a new file. A reply can be revealed once.
+
+Without `--save-to`, `reveal` copies the secret to your clipboard and clears it 45 seconds later, as long as you haven't copied something else since. It isn't printed, so it doesn't end up in your scrollback, a log or an agent's chat. Add `--print` when you do want it printed, for example to pipe it into another command. Where there's no clipboard, such as over SSH or in CI, `reveal` stops before revealing and asks for `--save-to` or `--print`.
+
+Clipboard managers that keep a history may still hold a copy, so `--save-to` is the better choice for anything you keep.
 
 To cancel a request nobody has answered yet:
 
@@ -66,7 +70,7 @@ burnpass cancel <request id>
 
 ## Using it with AI agents
 
-Let the agent run `burnpass` with `--file`, `--env` and `--save-to`, so the secret goes from a file to the encryption, or from a revealed link to a file, without the agent ever seeing it. Don't paste secrets into the chat.
+Let the agent run `burnpass` with `--file`, `--env` and `--save-to`, so the secret goes from a file to the encryption, or from a revealed link to a file, without the agent ever seeing it. If an agent runs `reveal` without `--save-to`, the secret goes to your clipboard, not into the chat. Don't paste secrets into the chat.
 
 ## What's kept on your computer
 

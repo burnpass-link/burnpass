@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { ApiRequestError } from './burnPassClient.ts';
 import { CommandError, createCli } from './cli.ts';
+import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import { readExpiry } from './expiry.ts';
 import { readShareLink } from '@burnpass/crypto';
 
@@ -22,10 +23,10 @@ const USAGE = `Share passwords through burnpass.link one-time links. Everything 
 
 Usage:
   burnpass share [--env NAME | --file PATH [--key NAME]] [--expires 1h|1d|3d|7d] [--passphrase | --passphrase-env NAME]
-  burnpass reveal <share link> [--save-to PATH [--as NAME]] [--passphrase-env NAME]
+  burnpass reveal <share link> [--save-to PATH [--as NAME] | --print] [--passphrase-env NAME]
   burnpass destroy <share link or secret id>
   burnpass request <label> [--name "Your name"] [--expires 1h|1d|3d|7d]
-  burnpass reveal <reply link or request id> [--save-to PATH [--as NAME]]
+  burnpass reveal <reply link or request id> [--save-to PATH [--as NAME] | --print]
   burnpass cancel <reply link or request id>
 
 Examples:
@@ -36,6 +37,7 @@ Examples:
   burnpass reveal https://burnpass.link/s/abc123#key --save-to .env --as DB_PASSWORD
 
 With no --env or --file, share reads the secret from stdin, or asks for it in the terminal.
+With no --save-to, reveal copies to your clipboard and clears it after ${CLIPBOARD_CLEAR_DELAY_SECONDS} seconds. Add --print to print it.
 Set BURNPASS_ORIGIN to use another BurnPass server.`;
 
 export const runBurnPass = async (args: string[], terminal: Terminal): Promise<number> => {
@@ -100,11 +102,16 @@ const runReveal: Command = async (args, terminal) => {
     const { values: options, positionals } = parseArgs({
         args,
         allowPositionals: true,
-        options: { 'save-to': { type: 'string' }, as: { type: 'string' }, 'passphrase-env': { type: 'string' } },
+        options: {
+            'save-to': { type: 'string' },
+            as: { type: 'string' },
+            print: { type: 'boolean' },
+            'passphrase-env': { type: 'string' },
+        },
     });
     const link = readSingleArgument(positionals, 'a share link, reply link or request id');
     const shareLink = URL.canParse(link) ? readShareLink(link) : null;
-    const destination = readRevealDestination(options['save-to'], options.as);
+    const destination = readRevealDestination(options);
     const passphraseEnv = options['passphrase-env'];
 
     if (shareLink) {
@@ -168,13 +175,22 @@ const readPassphraseToRevealSource = (passphraseEnv: string | undefined): Passph
     return passphraseEnv ? { kind: 'env', name: passphraseEnv } : { kind: 'terminal' };
 };
 
-const readRevealDestination = (saveTo: string | undefined, key: string | undefined): RevealDestination => {
+const readRevealDestination = ({
+    'save-to': saveTo,
+    as: key,
+    print: shouldPrint,
+}: {
+    'save-to'?: string;
+    as?: string;
+    print?: boolean;
+}): RevealDestination => {
+    if (shouldPrint && saveTo) throw new CommandError('Pick one of --save-to or --print.');
     if (key && !saveTo) throw new CommandError('--as names the key in a .env file, so add --save-to PATH.');
     if (key && !ENV_KEY_PATTERN.test(key)) throw new CommandError(`${key} can't be used as a .env key.`);
     if (saveTo && key) return { kind: 'envFile', path: saveTo, key };
     if (saveTo) return { kind: 'file', path: saveTo };
 
-    return { kind: 'terminal' };
+    return shouldPrint ? { kind: 'terminal' } : { kind: 'clipboard' };
 };
 
 const describeError = (error: unknown): string => {
