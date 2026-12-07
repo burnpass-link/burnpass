@@ -2,16 +2,21 @@ import { access, readFile, writeFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
 import { CommandError } from './cli.ts';
+import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import type { Terminal } from './terminal.ts';
 
 export type RevealDestination =
+    | { kind: 'clipboard' }
     | { kind: 'terminal' }
     | { kind: 'file'; path: string }
     | { kind: 'envFile'; path: string; key: string };
 
 const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
 
-export const ensureDestinationIsFree = async (destination: RevealDestination): Promise<void> => {
+export const ensureDestinationIsReady = async (destination: RevealDestination, terminal: Terminal): Promise<void> => {
+    if (destination.kind === 'clipboard' && !(await terminal.clipboard.isAvailable())) {
+        throw new CommandError("There's no clipboard here to copy it to. Pass --save-to PATH, or --print to print it.");
+    }
     if (destination.kind !== 'file') return;
 
     const doesFileExist = await access(destination.path).then(
@@ -28,6 +33,14 @@ export const saveRevealedText = async (
     terminal: Terminal,
 ): Promise<void> => {
     switch (destination.kind) {
+        case 'clipboard':
+            await terminal.clipboard.copyUntilCleared(revealedText).catch(() => {
+                throw new CommandError(
+                    "Couldn't copy it to the clipboard, and it can't be revealed again. Ask for it again and use --save-to.",
+                );
+            });
+            terminal.writeNotice(`Copied it to your clipboard. It clears in ${CLIPBOARD_CLEAR_DELAY_SECONDS} seconds.`);
+            return;
         case 'terminal':
             terminal.writeOutput(revealedText);
             return;

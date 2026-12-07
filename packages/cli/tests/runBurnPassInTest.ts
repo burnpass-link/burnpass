@@ -6,22 +6,30 @@ export interface BurnPassRun {
     exitCode: number;
     output: string;
     notices: string;
+    copiedToClipboard: string[];
 }
 
 export const runBurnPassInTest = async (
     args: string[],
-    { env, stdin = '' }: { env: NodeJS.ProcessEnv; stdin?: string },
+    { env, stdin = '', hasClipboard = true }: { env: NodeJS.ProcessEnv; stdin?: string; hasClipboard?: boolean },
 ): Promise<BurnPassRun> => {
     const outputLines: string[] = [];
     const noticeLines: string[] = [];
+    const copiedToClipboard: string[] = [];
 
     const exitCode = await runBurnPass(args, {
         env,
         stdin: Readable.from([stdin]),
         askHiddenQuestion: () => Promise.reject(new Error('There is no terminal in tests.')),
+        clipboard: {
+            isAvailable: async () => hasClipboard,
+            copyUntilCleared: async (text) => {
+                copiedToClipboard.push(text);
+            },
+        },
         writeOutput: (line) => outputLines.push(line),
         writeNotice: (line) => noticeLines.push(line),
     });
 
-    return { exitCode, output: outputLines.join('\n'), notices: noticeLines.join('\n') };
+    return { exitCode, output: outputLines.join('\n'), notices: noticeLines.join('\n'), copiedToClipboard };
 };
