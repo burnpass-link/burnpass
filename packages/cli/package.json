@@ -1,6 +1,6 @@
 {
     "name": "burnpass",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Share a password through a burnpass.link one-time link from your terminal. Encrypts on your machine, so the server only sees ciphertext.",
     "keywords": [
         "burnpass",
@@ -19,7 +19,7 @@
         "directory": "packages/cli"
     },
     "bin": {
-        "burnpass": "./dist/bin.mjs"
+        "burnpass": "dist/bin.mjs"
     },
     "files": [
         "dist"
