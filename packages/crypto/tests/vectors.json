@@ -1,0 +1,45 @@
+{
+    "secretWithoutPassphrase": {
+        "linkKey": "ycciiMbzVJvL1soQjfph11iF4eBfwskh3DoW9auJtnI",
+        "passphrase": "",
+        "passphraseProof": "",
+        "plaintext": "vector-secret-without-passphrase",
+        "encrypted": {
+            "ciphertext": "q5MXYkhifqTffZs7jBHucVfhqC8Oz5dz_LKNMEISXb7B5-k1bc9V2cFvlrfYROJv",
+            "iv": "xsk5Q7l1yaUDXYwm"
+        }
+    },
+    "secretWithPassphrase": {
+        "linkKey": "BufwodDQGTKSg5BY-XMPiV_7IHUeX14apGH0ElSH2wc",
+        "passphrase": "correct horse battery staple",
+        "passphraseProof": "93y-n7qIvfB0KSB80fpXKBuN9lrEwM2YVpiRIUG7H8k",
+        "plaintext": "vector-secret-with-passphrase",
+        "encrypted": {
+            "ciphertext": "RwcYyFqzshhK96Abs-Jxc2ffxtQm96xQUdXyn_FiExkfjNsuTkPIYbndxear",
+            "iv": "7qn9RFT01NzAtZgJ"
+        }
+    },
+    "secretRequest": {
+        "labelKey": "B9N1VCee_CbAblgpH8zFPfClEHS5KWyE4gfSqifRZIk",
+        "label": "Office Wi-Fi password",
+        "encryptedLabel": {
+            "ciphertext": "4Lmr4XXHDTKagPnHC_cuGbfHVnuFqM6d8HYfZSPOMg6BBljssQ",
+            "iv": "aIMF3NZKwGO6VZVG"
+        },
+        "requesterName": "Sam, Northwind IT",
+        "encryptedRequesterName": {
+            "ciphertext": "8RBPskcS-_6oa0ogm5QRONC0bGU_3czRotrC239z_7kL",
+            "iv": "vtDJb26bkwtc-Zd2"
+        }
+    },
+    "reply": {
+        "requesterPublicKey": "BJqugRnmt3aC9GAEnEo98aKG10To3FE6_TXeoBlREwcQUDgVs7FE11w56alg1Gi2QYkSmOJvPrIln5QPZ1iE3RY",
+        "requesterPrivateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgupd_E3oECM7UXjvcHL7Qpmva4bZgnhP_oeZ_fBjYL_WhRANCAASaroEZ5rd2gvRgBJxKPfGihtdE6NxROv013qAZURMHEFA4FbOxRNdcOempYNRotkGJEpjibz6yJZ-UD2dYhN0W",
+        "plaintext": "vector-reply-secret",
+        "encrypted": {
+            "ciphertext": "5YXd5O5rsZEu82l5rYnGbzyECsLRVt6QoGqzZG3h8mmSC6g",
+            "iv": "JGLkWZ1whItYdFs-",
+            "publicKey": "BOpNSONVOlec7EpvNecv6UBPIpfVfMyCyV3rGj9Mestd-_qYZ1tKQtmTFPr6qOScpn_hBDN3uz1cjUB8tP_SfEk"
+        }
+    }
+}

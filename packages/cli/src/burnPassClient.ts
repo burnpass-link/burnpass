@@ -1,0 +1,172 @@
+import type { EncryptedReply, EncryptedText } from '@burnpass/crypto';
+
+import packageJson from '../package.json' with { type: 'json' };
+import type { ExpiryOption } from './expiry.ts';
+
+export interface StoredSecret {
+    id: string;
+    manageToken: string;
+    expiresAt: string;
+}
+
+export interface FoundSecret {
+    isPassphraseProtected: boolean;
+    expiresAt: string;
+}
+
+export interface StoredSecretRequest {
+    id: string;
+    manageToken: string;
+    expiresAt: string;
+}
+
+export interface NewSecret {
+    encryptedSecret: EncryptedText;
+    passphraseProof: string;
+    expiresIn: ExpiryOption;
+}
+
+export interface NewSecretRequest {
+    encryptedLabel: EncryptedText;
+    encryptedRequesterName: EncryptedText | null;
+    expiresIn: ExpiryOption;
+}
+
+export class ApiRequestError extends Error {
+    constructor(
+        message: string,
+        readonly status: number,
+    ) {
+        super(message);
+    }
+
+    get isGone(): boolean {
+        return this.status === 404 || this.status === 410;
+    }
+
+    get isAwaitingReply(): boolean {
+        return this.status === 409;
+    }
+}
+
+interface StoredResponseBody {
+    id: string;
+    manage_token: string;
+    expires_at: string;
+}
+
+interface FoundSecretResponseBody {
+    is_passphrase_protected: boolean;
+    expires_at: string;
+}
+
+interface EncryptedReplyResponseBody {
+    ciphertext: string;
+    iv: string;
+    public_key: string;
+}
+
+interface FailedResponseBody {
+    message?: string;
+    errors?: Record<string, string[]>;
+}
+
+export const createBurnPassClient = (origin: string) => {
+    const sendRequest = async (
+        method: 'GET' | 'POST' | 'DELETE',
+        path: string,
+        { body, manageToken }: { body?: object; manageToken?: string } = {},
+    ): Promise<Response> => {
+        const response = await fetch(`${origin}/api${path}`, {
+            method,
+            headers: {
+                Accept: 'application/json',
+                'User-Agent': `burnpass-cli/${packageJson.version}`,
+                ...(manageToken ? { Authorization: `Bearer ${manageToken}` } : {}),
+                ...(body ? { 'Content-Type': 'application/json' } : {}),
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+
+        if (!response.ok) throw new ApiRequestError(await describeFailedResponse(response), response.status);
+
+        return response;
+    };
+
+    const readStoredResponse = async (response: Response) => {
+        const { id, manage_token, expires_at } = (await response.json()) as StoredResponseBody;
+
+        return { id, manageToken: manage_token, expiresAt: expires_at };
+    };
+
+    return {
+        storeSecret: async ({ encryptedSecret, passphraseProof, expiresIn }: NewSecret): Promise<StoredSecret> => {
+            const response = await sendRequest('POST', '/secrets', {
+                body: { ...encryptedSecret, passphrase_proof: passphraseProof, expires_in: expiresIn },
+            });
+
+            return readStoredResponse(response);
+        },
+
+        findSecret: async (secretId: string): Promise<FoundSecret> => {
+            const response = await sendRequest('GET', `/secrets/${secretId}`);
+            const { is_passphrase_protected, expires_at } = (await response.json()) as FoundSecretResponseBody;
+
+            return { isPassphraseProtected: is_passphrase_protected, expiresAt: expires_at };
+        },
+
+        revealSecret: async (secretId: string, passphraseProof: string): Promise<EncryptedText> => {
+            const response = await sendRequest('POST', `/secrets/${secretId}/reveal`, {
+                body: { passphrase_proof: passphraseProof },
+            });
+            const { ciphertext, iv } = (await response.json()) as EncryptedText;
+
+            return { ciphertext, iv };
+        },
+
+        destroySecret: async (secretId: string, manageToken: string): Promise<void> => {
+            await sendRequest('DELETE', `/secrets/${secretId}`, { manageToken });
+        },
+
+        storeSecretRequest: async ({
+            encryptedLabel,
+            encryptedRequesterName,
+            expiresIn,
+        }: NewSecretRequest): Promise<StoredSecretRequest> => {
+            const response = await sendRequest('POST', '/secret-requests', {
+                body: {
+                    label_ciphertext: encryptedLabel.ciphertext,
+                    label_iv: encryptedLabel.iv,
+                    requester_name_ciphertext: encryptedRequesterName?.ciphertext ?? '',
+                    requester_name_iv: encryptedRequesterName?.iv ?? '',
+                    expires_in: expiresIn,
+                },
+            });
+
+            return readStoredResponse(response);
+        },
+
+        cancelSecretRequest: async (secretRequestId: string, manageToken: string): Promise<void> => {
+            await sendRequest('DELETE', `/secret-requests/${secretRequestId}`, { manageToken });
+        },
+
+        revealReply: async (secretRequestId: string, manageToken: string): Promise<EncryptedReply> => {
+            const response = await sendRequest('POST', `/secret-requests/${secretRequestId}/reply/reveal`, {
+                body: {},
+                manageToken,
+            });
+            const { ciphertext, iv, public_key } = (await response.json()) as EncryptedReplyResponseBody;
+
+            return { ciphertext, iv, publicKey: public_key };
+        },
+    };
+};
+
+export type BurnPassClient = ReturnType<typeof createBurnPassClient>;
+
+const describeFailedResponse = async (response: Response): Promise<string> => {
+    const body = (await response.json().catch(() => ({}))) as FailedResponseBody;
+    const firstFieldError = Object.values(body.errors ?? {})[0]?.[0];
+
+    return firstFieldError ?? body.message ?? `BurnPass answered with HTTP ${response.status}.`;
+};

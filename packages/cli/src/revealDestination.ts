@@ -1,0 +1,87 @@
+import { access, readFile, writeFile } from 'node:fs/promises';
+import { parseEnv } from 'node:util';
+
+import { CommandError } from './cli.ts';
+import type { Terminal } from './terminal.ts';
+
+export type RevealDestination =
+    | { kind: 'terminal' }
+    | { kind: 'file'; path: string }
+    | { kind: 'envFile'; path: string; key: string };
+
+const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
+
+export const ensureDestinationIsFree = async (destination: RevealDestination): Promise<void> => {
+    if (destination.kind !== 'file') return;
+
+    const doesFileExist = await access(destination.path).then(
+        () => true,
+        () => false,
+    );
+
+    if (doesFileExist) throw new CommandError(describeExistingFile(destination.path));
+};
+
+export const saveRevealedText = async (
+    revealedText: string,
+    destination: RevealDestination,
+    terminal: Terminal,
+): Promise<void> => {
+    switch (destination.kind) {
+        case 'terminal':
+            terminal.writeOutput(revealedText);
+            return;
+        case 'file':
+            await saveToFile(destination.path, revealedText);
+            terminal.writeNotice(`Saved it to ${destination.path}.`);
+            return;
+        case 'envFile':
+            await saveToEnvFile(destination.path, destination.key, revealedText);
+            terminal.writeNotice(`Saved it to ${destination.path} as ${destination.key}.`);
+            return;
+    }
+};
+
+const saveToFile = async (path: string, revealedText: string): Promise<void> => {
+    await writeFile(path, revealedText, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+        throw error.code === 'EEXIST' ? new CommandError(describeExistingFile(path)) : error;
+    });
+};
+
+const saveToEnvFile = async (path: string, key: string, revealedText: string): Promise<void> => {
+    const envFileContents = await readFile(path, 'utf8').catch(() => '');
+    const lines = envFileContents === '' ? [] : envFileContents.replace(/\n$/, '').split('\n');
+    const assignment = formatEnvAssignment(key, revealedText);
+    const keyAssignmentPattern = new RegExp(`^\\s*(export\\s+)?${escapeRegExp(key)}\\s*=`);
+    const hasKey = lines.some((line) => keyAssignmentPattern.test(line));
+    const updatedLines = hasKey
+        ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
+        : [...lines, assignment];
+
+    await writeFile(path, `${updatedLines.join('\n')}\n`, { mode: 0o600 });
+};
+
+const formatEnvAssignment = (key: string, revealedText: string): string => {
+    const isPlain = PLAIN_ENV_VALUE_PATTERN.test(revealedText);
+    const quotedTexts = [
+        ...(isPlain ? [revealedText] : []),
+        `'${revealedText}'`,
+        `"${revealedText.replace(/\n/g, '\\n')}"`,
+        `\`${revealedText}\``,
+    ];
+    const assignment = quotedTexts
+        .map((quotedText) => `${key}=${quotedText}`)
+        .find((candidate) => parseEnv(candidate)[key] === revealedText);
+
+    if (!assignment) throw new CommandError("This can't be written to a .env file as is. Save it without --as.");
+
+    return assignment;
+};
+
+const escapeRegExp = (text: string): string => {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+};
+
+const describeExistingFile = (path: string): string => {
+    return `${path} already exists. Pick a new file, or add --as NAME to write into a .env file.`;
+};

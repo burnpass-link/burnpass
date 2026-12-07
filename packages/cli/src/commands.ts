@@ -1,0 +1,192 @@
+import { parseArgs } from 'node:util';
+
+import packageJson from '../package.json' with { type: 'json' };
+import { ApiRequestError } from './burnPassClient.ts';
+import { CommandError, createCli } from './cli.ts';
+import { readExpiry } from './expiry.ts';
+import { readShareLink } from '@burnpass/crypto';
+
+import type { RevealDestination } from './revealDestination.ts';
+import { cancelSecretRequest, requestSecret, revealReply } from './secretRequests.ts';
+import { destroySecret, revealSecret, shareSecret } from './secrets.ts';
+import type { PassphraseSource, PassphraseToRevealSource, SecretSource } from './secretInput.ts';
+import type { Terminal } from './terminal.ts';
+
+type Command = (args: string[], terminal: Terminal) => Promise<void>;
+
+const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HELP_COMMANDS = new Set(['help', '--help', '-h']);
+const VERSION_COMMANDS = new Set(['version', '--version', '-v']);
+
+const USAGE = `Share passwords through burnpass.link one-time links. Everything is encrypted on this computer.
+
+Usage:
+  burnpass share [--env NAME | --file PATH [--key NAME]] [--expires 1h|1d|3d|7d] [--passphrase | --passphrase-env NAME]
+  burnpass reveal <share link> [--save-to PATH [--as NAME]] [--passphrase-env NAME]
+  burnpass destroy <share link or secret id>
+  burnpass request <label> [--name "Your name"] [--expires 1h|1d|3d|7d]
+  burnpass reveal <reply link or request id> [--save-to PATH [--as NAME]]
+  burnpass cancel <reply link or request id>
+
+Examples:
+  burnpass share < password.txt
+  burnpass share --file .env --key DB_PASSWORD --expires 1h
+  burnpass request "Stripe API key" --name "Sam from Northwind"
+  burnpass reveal 3f9c2a --save-to .env --as STRIPE_API_KEY
+  burnpass reveal https://burnpass.link/s/abc123#key --save-to .env --as DB_PASSWORD
+
+With no --env or --file, share reads the secret from stdin, or asks for it in the terminal.
+Set BURNPASS_ORIGIN to use another BurnPass server.`;
+
+export const runBurnPass = async (args: string[], terminal: Terminal): Promise<number> => {
+    const [commandName = 'help', ...commandArgs] = args;
+
+    try {
+        await runCommand(commandName, commandArgs, terminal);
+        return 0;
+    } catch (error) {
+        terminal.writeNotice(describeError(error));
+        return 1;
+    }
+};
+
+const runShare: Command = async (args, terminal) => {
+    const { values: options } = parseArgs({
+        args,
+        options: {
+            env: { type: 'string' },
+            file: { type: 'string' },
+            key: { type: 'string' },
+            expires: { type: 'string' },
+            passphrase: { type: 'boolean' },
+            'passphrase-env': { type: 'string' },
+        },
+    });
+
+    await shareSecret(
+        {
+            secretSource: readSecretSource(options),
+            passphraseSource: readPassphraseSource(options),
+            expiresIn: readExpiry(options.expires),
+        },
+        createCli(terminal),
+    );
+};
+
+const runDestroy: Command = async (args, terminal) => {
+    const { positionals } = parseArgs({ args, allowPositionals: true });
+
+    await destroySecret(readSingleArgument(positionals, 'a share link or secret id'), createCli(terminal));
+};
+
+const runRequest: Command = async (args, terminal) => {
+    const { values: options, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { name: { type: 'string' }, expires: { type: 'string' } },
+    });
+
+    await requestSecret(
+        {
+            label: readSingleArgument(positionals, 'a label saying what you are asking for'),
+            requesterName: options.name ?? '',
+            expiresIn: readExpiry(options.expires),
+        },
+        createCli(terminal),
+    );
+};
+
+const runReveal: Command = async (args, terminal) => {
+    const { values: options, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { 'save-to': { type: 'string' }, as: { type: 'string' }, 'passphrase-env': { type: 'string' } },
+    });
+    const link = readSingleArgument(positionals, 'a share link, reply link or request id');
+    const shareLink = URL.canParse(link) ? readShareLink(link) : null;
+    const destination = readRevealDestination(options['save-to'], options.as);
+    const passphraseEnv = options['passphrase-env'];
+
+    if (shareLink) {
+        return revealSecret(shareLink, readPassphraseToRevealSource(passphraseEnv), destination, createCli(terminal));
+    }
+    if (passphraseEnv) throw new CommandError('--passphrase-env is for share links. Replies need no passphrase.');
+
+    await revealReply(link, destination, createCli(terminal));
+};
+
+const runCancel: Command = async (args, terminal) => {
+    const { positionals } = parseArgs({ args, allowPositionals: true });
+
+    await cancelSecretRequest(readSingleArgument(positionals, 'a reply link or request id'), createCli(terminal));
+};
+
+const COMMAND_BY_NAME = new Map<string, Command>([
+    ['share', runShare],
+    ['destroy', runDestroy],
+    ['request', runRequest],
+    ['reveal', runReveal],
+    ['cancel', runCancel],
+]);
+
+const runCommand = async (commandName: string, commandArgs: string[], terminal: Terminal): Promise<void> => {
+    if (HELP_COMMANDS.has(commandName)) return terminal.writeOutput(USAGE);
+    if (VERSION_COMMANDS.has(commandName)) return terminal.writeOutput(packageJson.version);
+
+    const command = COMMAND_BY_NAME.get(commandName);
+    if (!command) throw new CommandError(`There's no "${commandName}" command. Run burnpass help to see them.`);
+
+    await command(commandArgs, terminal);
+};
+
+const readSingleArgument = (positionals: string[], description: string): string => {
+    if (positionals.length !== 1) throw new CommandError(`Pass ${description}.`);
+
+    return positionals[0];
+};
+
+const readSecretSource = (options: { env?: string; file?: string; key?: string }): SecretSource => {
+    if (options.env && options.file) throw new CommandError('Pick one of --env or --file.');
+    if (options.key && !options.file) throw new CommandError('--key reads from a .env file, so add --file PATH.');
+    if (options.env) return { kind: 'env', name: options.env };
+    if (options.file && options.key) return { kind: 'envFile', path: options.file, key: options.key };
+    if (options.file) return { kind: 'file', path: options.file };
+
+    return { kind: 'terminal' };
+};
+
+const readPassphraseSource = (options: { passphrase?: boolean; 'passphrase-env'?: string }): PassphraseSource => {
+    const passphraseEnv = options['passphrase-env'];
+
+    if (options.passphrase && passphraseEnv) throw new CommandError('Pick one of --passphrase or --passphrase-env.');
+    if (passphraseEnv) return { kind: 'env', name: passphraseEnv };
+
+    return options.passphrase ? { kind: 'terminal' } : { kind: 'none' };
+};
+
+const readPassphraseToRevealSource = (passphraseEnv: string | undefined): PassphraseToRevealSource => {
+    return passphraseEnv ? { kind: 'env', name: passphraseEnv } : { kind: 'terminal' };
+};
+
+const readRevealDestination = (saveTo: string | undefined, key: string | undefined): RevealDestination => {
+    if (key && !saveTo) throw new CommandError('--as names the key in a .env file, so add --save-to PATH.');
+    if (key && !ENV_KEY_PATTERN.test(key)) throw new CommandError(`${key} can't be used as a .env key.`);
+    if (saveTo && key) return { kind: 'envFile', path: saveTo, key };
+    if (saveTo) return { kind: 'file', path: saveTo };
+
+    return { kind: 'terminal' };
+};
+
+const describeError = (error: unknown): string => {
+    if (error instanceof CommandError || error instanceof ApiRequestError) return error.message;
+    if (isArgumentError(error)) return `${error.message}\nRun burnpass help to see the options.`;
+    if (error instanceof TypeError && error.message === 'fetch failed') {
+        return "Couldn't reach BurnPass. Check your connection.";
+    }
+
+    return error instanceof Error ? error.message : String(error);
+};
+
+const isArgumentError = (error: unknown): error is Error => {
+    return error instanceof Error && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS');
+};

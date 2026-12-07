@@ -1,0 +1,178 @@
+import { decrypt, deriveSecretKey, readShareLink } from '@burnpass/crypto';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
+
+import { startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
+import { runBurnPassInTest } from './runBurnPassInTest.ts';
+
+let burnPass: FakeBurnPass;
+let workDirectory: string;
+let env: NodeJS.ProcessEnv;
+
+beforeEach(async () => {
+    burnPass = await startFakeBurnPass();
+    workDirectory = await mkdtemp(join(tmpdir(), 'burnpass-cli-'));
+    env = { BURNPASS_ORIGIN: burnPass.origin, XDG_CONFIG_HOME: join(workDirectory, 'config') };
+});
+
+afterEach(() => burnPass.stop());
+
+const openSharedSecret = async (shareLink: string, passphrase = '') => {
+    const { secretId, linkKey } = readShareLink(shareLink)!;
+    const stored = burnPass.secrets.get(secretId)!;
+    const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
+
+    return { plaintext: await decrypt(stored, encryptionKey), passphraseProof, stored };
+};
+
+test('a secret piped in is shared as a link that opens with its link key', async () => {
+    const run = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password\n' });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.output).toMatch(new RegExp(`^${burnPass.origin}/s/\\w+#[\\w-]+$`));
+    expect((await openSharedSecret(run.output)).plaintext).toBe('staging-db-password');
+});
+
+test('the server never receives the secret or the link key', async () => {
+    const run = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+    const { linkKey } = readShareLink(run.output)!;
+    const stored = JSON.stringify([...burnPass.secrets.values()]);
+
+    expect(stored).not.toContain('staging-db-password');
+    expect(stored).not.toContain(linkKey);
+});
+
+test('a secret is read from one key of a .env file', async () => {
+    const envFile = join(workDirectory, '.env');
+    await writeFile(envFile, 'APP_NAME=demo\nDB_PASSWORD="river otter 42"\n');
+
+    const run = await runBurnPassInTest(['share', '--file', envFile, '--key', 'DB_PASSWORD'], { env });
+
+    expect((await openSharedSecret(run.output)).plaintext).toBe('river otter 42');
+});
+
+test('a secret is read from an environment variable', async () => {
+    const run = await runBurnPassInTest(['share', '--env', 'DEPLOY_TOKEN'], {
+        env: { ...env, DEPLOY_TOKEN: 'deploy-token-7781' },
+    });
+
+    expect((await openSharedSecret(run.output)).plaintext).toBe('deploy-token-7781');
+});
+
+test('a passphrase from the environment protects the secret and its proof is sent', async () => {
+    const run = await runBurnPassInTest(['share', '--passphrase-env', 'SHARE_PASSPHRASE', '--expires', '1h'], {
+        env: { ...env, SHARE_PASSPHRASE: 'correct horse' },
+        stdin: 'staging-db-password',
+    });
+    const { plaintext, passphraseProof, stored } = await openSharedSecret(run.output, 'correct horse');
+
+    expect(plaintext).toBe('staging-db-password');
+    expect(stored.passphrase_proof).toBe(passphraseProof);
+    expect(stored.expires_in).toBe('1h');
+    await expect(openSharedSecret(run.output)).rejects.toThrow();
+});
+
+test('an empty secret is not shared', async () => {
+    const run = await runBurnPassInTest(['share'], { env, stdin: '\n' });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.notices).toBe('The secret is empty, so there is nothing to share.');
+    expect(burnPass.secrets.size).toBe(0);
+});
+
+test('an expiry the site does not offer is refused', async () => {
+    const run = await runBurnPassInTest(['share', '--expires', '2w'], { env, stdin: 'staging-db-password' });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.notices).toBe('--expires takes one of 1h, 1d, 3d, 7d.');
+});
+
+test('a shared secret is destroyed with the manage token kept on this computer', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const destroyed = await runBurnPassInTest(['destroy', shared.output], { env });
+    const destroyedAgain = await runBurnPassInTest(['destroy', shared.output], { env });
+
+    expect(destroyed.exitCode).toBe(0);
+    expect(burnPass.secrets.size).toBe(0);
+    expect(destroyedAgain.exitCode).toBe(1);
+    expect(destroyedAgain.notices).toContain('This computer has no manage token for that secret');
+});
+
+test('manage tokens are kept in a file only this user can read', async () => {
+    await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const { mode } = await stat(join(workDirectory, 'config', 'burnpass', 'links.json'));
+
+    expect(mode & 0o777).toBe(0o600);
+});
+
+const shareWithPassphrase = (secret: string, passphrase: string) => {
+    return runBurnPassInTest(['share', '--passphrase-env', 'SHARE_PASSPHRASE'], {
+        env: { ...env, SHARE_PASSPHRASE: passphrase },
+        stdin: secret,
+    });
+};
+
+test('a share link is revealed into a .env file once', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'river otter 42' });
+    const envFile = join(workDirectory, '.env');
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output, '--save-to', envFile, '--as', 'DB_PASSWORD'], {
+        env,
+    });
+    const revealedAgain = await runBurnPassInTest(['reveal', shared.output], { env });
+
+    expect(revealed.exitCode).toBe(0);
+    expect(revealed.output).toBe('');
+    expect(await readFile(envFile, 'utf8')).toBe("DB_PASSWORD='river otter 42'\n");
+    expect(revealedAgain.exitCode).toBe(1);
+    expect(revealedAgain.notices).toBe('That secret is gone. It was revealed, destroyed or it expired.');
+});
+
+test('a share link with a passphrase is revealed with the passphrase from the environment', async () => {
+    const shared = await shareWithPassphrase('staging-db-password', 'correct horse');
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output, '--passphrase-env', 'REVEAL_PASSPHRASE'], {
+        env: { ...env, REVEAL_PASSPHRASE: 'correct horse' },
+    });
+
+    expect(revealed.output).toBe('staging-db-password');
+    expect(burnPass.secrets.size).toBe(0);
+});
+
+test('a wrong passphrase leaves the secret for another try', async () => {
+    const shared = await shareWithPassphrase('staging-db-password', 'correct horse');
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output, '--passphrase-env', 'REVEAL_PASSPHRASE'], {
+        env: { ...env, REVEAL_PASSPHRASE: 'wrong horse' },
+    });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toBe('That passphrase is incorrect.');
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('a share link with a passphrase is not tried when there is no way to ask for it', async () => {
+    const shared = await shareWithPassphrase('staging-db-password', 'correct horse');
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output], { env });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toContain('This secret needs a passphrase.');
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('a share link is not revealed when the file it would be saved to already exists', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+    const existingFile = join(workDirectory, 'password.txt');
+    await writeFile(existingFile, 'keep me');
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output, '--save-to', existingFile], { env });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(burnPass.secrets.size).toBe(1);
+    expect(await readFile(existingFile, 'utf8')).toBe('keep me');
+});
