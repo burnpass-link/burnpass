@@ -1,34 +1,49 @@
 # BurnPass for Claude
 
-You want Claude to send a teammate the database password from your `.env`, or to drop an API key someone sends you into the right file. But anything Claude reads ends up in the conversation, and the conversation is the last place a secret should be.
+Ask Claude to share a password or API key, and it turns it into a [burnpass.link](https://burnpass.link) link that opens once.
 
-This plugin adds a skill that teaches Claude to use the [`burnpass`](https://www.npmjs.com/package/burnpass) command line tool. The secret goes from a file or environment variable straight into a [burnpass.link](https://burnpass.link) link that opens once, and from a revealed link straight into a file or your clipboard. Claude only ever handles the link.
+Claude works with the link. The secret goes straight from your file into the link, and from a link straight into your file or clipboard, so it stays out of the chat. Claude doesn't print a secret unless you ask it to.
 
 ## Install
-
-In Claude Code:
 
 ```bash
 claude plugin marketplace add burnpass-link/burnpass
 claude plugin install burnpass@burnpass
 ```
 
-## What you can ask
+## Things to ask
 
-- "Share DB_PASSWORD from .env with BurnPass, expiring in an hour."
-- "Reveal this link into .env.local as STRIPE_API_KEY: https://burnpass.link/s/..."
-- "Ask Sam for the staging Stripe key with BurnPass." Then, once Sam has replied: "Save the reply into .env as STRIPE_API_KEY."
-- "Destroy the link I just made."
+| You say | Claude does |
+| --- | --- |
+| "Share DB_PASSWORD from .env, expiring in an hour." | Makes a one-time link from that key. |
+| "Put this link in .env.local as STRIPE_API_KEY." | Saves the secret into that file. |
+| "Reveal this link." | Copies the secret to your clipboard for 45 seconds. |
+| "Ask Sam for the staging Stripe key." | Makes a request link for you to send Sam. |
+| "Save Sam's reply into .env as STRIPE_API_KEY." | Saves the reply into that file. |
+| "Destroy the link I just made." | Turns the link off before anyone opens it. |
 
-When a link is revealed without a file to save to, the secret goes to your clipboard and clears after 45 seconds. Claude doesn't print it unless you ask.
+## How it works
 
-## What it runs and sends
+- Claude runs the [`burnpass`](https://www.npmjs.com/package/burnpass) CLI with `npx --yes burnpass@0.1.2`.
+- The secret is encrypted on your computer. Only the encrypted text is sent to burnpass.link.
+- The key is the part of the link after `#`, which never reaches the server.
+- Each link opens once, then the secret is gone.
+- Links you made and requests you're waiting on are remembered in `~/.config/burnpass/links.json`, so you can destroy them or save a reply later.
 
-The skill runs `npx --yes burnpass@0.1.2`, which npm downloads the first time. It needs Node 20.19 or later and a shell, so it works in Claude Code.
+## Good to know
 
-The CLI encrypts the secret on your computer with AES-256-GCM and sends only the ciphertext to `https://burnpass.link/api`. The key travels after the `#` in the link, which is never sent to the server. Requests are encrypted the same way, and replies use a key pair made on your computer. Manage tokens and reply links are kept in `~/.config/burnpass/links.json`, readable only by you, so you can destroy a link or reveal a reply later.
+- Chat apps that preview links can use up a one-time link. Send it by email or somewhere without previews.
+- Revealing a link uses it up, so don't ask Claude to check a link you meant to pass on.
+- Passphrases are typed in your own terminal. Run `npx burnpass share --passphrase` there yourself.
 
-The CLI's source is in [packages/cli](https://github.com/burnpass-link/burnpass/tree/main/packages/cli), and every npm release is published from GitHub Actions with provenance.
+## Requirements
+
+- Claude Code
+- Node 20.19 or later
+
+## Source
+
+The CLI's code is in [packages/cli](https://github.com/burnpass-link/burnpass/tree/main/packages/cli). Every npm release is published from GitHub Actions with provenance.
 
 ## License
 
