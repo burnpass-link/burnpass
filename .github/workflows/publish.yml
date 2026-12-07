@@ -1,0 +1,42 @@
+name: Publish
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+concurrency:
+    group: publish
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+    id-token: write
+
+jobs:
+    npm:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+                  registry-url: https://registry.npmjs.org
+                  cache: npm
+            - run: npm install --global npm@latest
+            - run: npm ci
+            - run: npm run build
+            - name: Publish each package whose version isn't on npm yet
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+              run: |
+                  for package_directory in packages/crypto packages/cli; do
+                      name=$(node -p "require('./$package_directory/package.json').name")
+                      version=$(node -p "require('./$package_directory/package.json').version")
+
+                      if npm view "$name@$version" version > /dev/null 2>&1; then
+                          echo "$name@$version is already on npm."
+                      else
+                          npm publish --workspace "$package_directory" --access public
+                      fi
+                  done
