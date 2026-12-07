@@ -24,6 +24,10 @@ npm test
 npm run build
 ```
 
+## Releasing
+
+To release a package, bump `version` in its `package.json` in a pull request. Once it's merged into `main`, the Publish workflow puts every package whose version isn't on npm yet onto npm, `@burnpass/crypto` before `burnpass`. It publishes with npm trusted publishing, so no npm token is kept in the repo and each release carries provenance.
+
 ## Reporting a security problem
 
 Please open a [private security advisory](https://github.com/burnpass-link/burnpass/security/advisories/new) instead of a public issue.
