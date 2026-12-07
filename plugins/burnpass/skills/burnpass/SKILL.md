@@ -7,7 +7,7 @@ description: Share a password, API key or other secret through a burnpass.link l
 
 BurnPass encrypts a secret on this computer and stores only ciphertext on burnpass.link. The key travels after the `#` in the link. Each link opens once, then the secret is gone.
 
-Your job is to move secrets between files, environment variables, links and the user's clipboard **without ever seeing them**. Anything you read or print ends up in this conversation's transcript, which is exactly what BurnPass exists to avoid.
+Your job is to move secrets between files, environment variables, links and the user's clipboard **without reading them yourself**. The CLI does the reading and writing, so the secret stays out of the conversation and its transcript.
 
 ## Running the CLI
 
