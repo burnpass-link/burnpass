@@ -1,9 +1,11 @@
 import { CommandError } from './cli.ts';
+import { createSystemClipboard, type Clipboard } from './clipboard.ts';
 
 export interface Terminal {
     env: NodeJS.ProcessEnv;
     stdin: NodeJS.ReadableStream & { isTTY?: boolean };
     askHiddenQuestion: (question: string) => Promise<string>;
+    clipboard: Clipboard;
     writeOutput: (line: string) => void;
     writeNotice: (line: string) => void;
 }
@@ -16,6 +18,7 @@ export const createProcessTerminal = (): Terminal => ({
     env: process.env,
     stdin: process.stdin,
     askHiddenQuestion,
+    clipboard: createSystemClipboard(process.env),
     writeOutput: (line) => process.stdout.write(`${line}\n`),
     writeNotice: (line) => process.stderr.write(`${line}\n`),
 });

@@ -11,7 +11,7 @@ import {
 import { ApiRequestError } from './burnPassClient.ts';
 import { CommandError, type Cli } from './cli.ts';
 import { describeExpiry, type ExpiryOption } from './expiry.ts';
-import { ensureDestinationIsFree, saveRevealedText, type RevealDestination } from './revealDestination.ts';
+import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
 import {
     readPassphrase,
     readPassphraseToReveal,
@@ -55,7 +55,7 @@ export const revealSecret = async (
     { burnPass, savedLinks, terminal }: Cli,
 ): Promise<void> => {
     const found = await burnPass.findSecret(secretId).catch(rethrowAsRevealFailure);
-    await ensureDestinationIsFree(destination);
+    await ensureDestinationIsReady(destination, terminal);
 
     const passphrase = found.isPassphraseProtected ? await readPassphraseToReveal(passphraseSource, terminal) : '';
     const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);

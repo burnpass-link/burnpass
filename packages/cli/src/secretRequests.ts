@@ -13,7 +13,7 @@ import {
 import { ApiRequestError } from './burnPassClient.ts';
 import { CommandError, type Cli } from './cli.ts';
 import { describeExpiry, type ExpiryOption } from './expiry.ts';
-import { ensureDestinationIsFree, saveRevealedText, type RevealDestination } from './revealDestination.ts';
+import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
 import type { SavedLinks } from './savedLinks.ts';
 
 export interface RequestSecretOptions {
@@ -51,7 +51,7 @@ export const revealReply = async (
     { burnPass, savedLinks, terminal }: Cli,
 ): Promise<void> => {
     const { secretRequestId, keys } = await findReplyLink(replyLinkOrRequestId, savedLinks);
-    await ensureDestinationIsFree(destination);
+    await ensureDestinationIsReady(destination, terminal);
 
     const encryptedReply = await burnPass.revealReply(secretRequestId, keys.manageToken).catch((error: unknown) => {
         throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
