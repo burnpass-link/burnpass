@@ -139,7 +139,8 @@ test('a share link with a passphrase is revealed with the passphrase from the en
         env: { ...env, REVEAL_PASSPHRASE: 'correct horse' },
     });
 
-    expect(revealed.output).toBe('staging-db-password');
+    expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
+    expect(revealed.output).toBe('');
     expect(burnPass.secrets.size).toBe(0);
 });
 
@@ -175,4 +176,22 @@ test('a share link is not revealed when the file it would be saved to already ex
     expect(revealed.exitCode).toBe(1);
     expect(burnPass.secrets.size).toBe(1);
     expect(await readFile(existingFile, 'utf8')).toBe('keep me');
+});
+
+test('a share link is not revealed when there is no clipboard and no other place to put it', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output], { env, hasClipboard: false });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('--save-to and --print cannot be used together', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output, '--print', '--save-to', 'x.txt'], { env });
+
+    expect(revealed.notices).toBe('Pick one of --save-to or --print.');
+    expect(burnPass.secrets.size).toBe(1);
 });
