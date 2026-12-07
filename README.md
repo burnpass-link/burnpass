@@ -1,0 +1,33 @@
+# BurnPass tools
+
+Open source tools for [burnpass.link](https://burnpass.link), the site for sharing a password through a link that works once.
+
+Everything here encrypts on your own machine. The BurnPass server only ever stores ciphertext, and the keys travel after the `#` in a link, which browsers never send to a server.
+
+## Packages
+
+| Package                                | What it is for                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------- |
+| [`burnpass`](packages/cli)             | The command line tool: `npx burnpass share < password.txt`.                      |
+| [`@burnpass/crypto`](packages/crypto)  | The encryption and link formats the site uses, for anyone building on the API.   |
+
+An agent skill and a Claude plugin come next, then an MCP server, all built on the same packages.
+
+## Working on this repo
+
+You need Node 22 or newer to build. The published packages run on Node 20.19 and later.
+
+```bash
+npm install
+npm run check
+npm test
+npm run build
+```
+
+## Reporting a security problem
+
+Please open a [private security advisory](https://github.com/burnpass-link/burnpass/security/advisories/new) instead of a public issue.
+
+## License
+
+[MIT](LICENSE)

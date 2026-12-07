@@ -1,0 +1,67 @@
+# @burnpass/crypto
+
+The encryption and link formats behind [burnpass.link](https://burnpass.link). Use it to create secrets and secret requests that the site can open, or to open ones the site made.
+
+It uses WebCrypto only, so it runs in browsers and in Node 20.19 or later with no dependencies.
+
+```bash
+npm install @burnpass/crypto
+```
+
+## Share a secret
+
+```ts
+import { BURNPASS_ORIGIN, createLinkKey, deriveSecretKey, encrypt, shareLinkUrl } from '@burnpass/crypto';
+
+const linkKey = createLinkKey();
+const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, 'optional passphrase');
+const encrypted = await encrypt('staging-db-password', encryptionKey);
+```
+
+Send `encrypted` (and `passphraseProof` when there is a passphrase) to the BurnPass API. It answers with the secret id, and `shareLinkUrl(BURNPASS_ORIGIN, { secretId, linkKey })` gives you the share link. The link key never goes to the server.
+
+## Open a secret
+
+```ts
+import { decrypt, deriveSecretKey, readShareLink } from '@burnpass/crypto';
+
+const { secretId, linkKey } = readShareLink(shareLink);
+const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
+const plaintext = await decrypt(encrypted, encryptionKey);
+```
+
+The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
+
+## Ask for a secret
+
+```ts
+import { createLabelKey, createRequestKeys, encrypt, importLabelKey, requestLinkUrl } from '@burnpass/crypto';
+
+const labelKey = createLabelKey();
+const { publicKey, privateKey } = await createRequestKeys();
+const encryptedLabel = await encrypt('Office Wi-Fi password', await importLabelKey(labelKey));
+```
+
+The request link carries the label key and the public key. Keep the private key: only it can open the reply. The person you asked uses `encryptReply(plaintext, publicKey)`, and you open what they sent with `decryptReply(reply, privateKey)`.
+
+## Formats
+
+All binary values are base64url without padding.
+
+**Secrets.** AES-256-GCM with a random 12 byte IV. The link key is 32 random bytes. Without a passphrase the link key is the AES key. With a passphrase, PBKDF2-SHA256 runs 210,000 iterations over the passphrase, salted with the link key, and produces 64 bytes. The AES key is SHA-256 of the link key followed by the first 32 of those bytes, and the last 32 bytes are the passphrase proof.
+
+**Secret requests.** The label and requester name are encrypted with AES-256-GCM under a random 32 byte label key. The requester holds an ECDH P-256 key pair (raw public key, PKCS #8 private key). A reply uses a fresh P-256 key pair: the 256 bit ECDH shared secret goes through HKDF-SHA256, salted with the reply's public key and with the info `burnpass reply v1`, to make the AES-256-GCM key. The reply's public key is sent along with the ciphertext.
+
+**Links.**
+
+| Link         | Shape                                                       |
+| ------------ | ----------------------------------------------------------- |
+| Share link   | `/s/{secretId}#{linkKey}`                                   |
+| Request link | `/r/{secretRequestId}#{labelKey}.{publicKey}`               |
+| Reply link   | `/r/{secretRequestId}/reply#{labelKey}.{privateKey}.{manageToken}` |
+
+The tests in this package include vectors made by burnpass.link itself, so a change that stops the two from agreeing fails the build.
+
+## License
+
+[MIT](LICENSE)

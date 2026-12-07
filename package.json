@@ -1,0 +1,25 @@
+{
+    "name": "burnpass-workspace",
+    "version": "0.0.0",
+    "private": true,
+    "workspaces": [
+        "packages/*"
+    ],
+    "type": "module",
+    "scripts": {
+        "build": "vp run -r build",
+        "test": "vp run -r test",
+        "check": "vp check",
+        "check:fix": "vp check --fix",
+        "ready": "vp check && vp run -r test && vp run -r build"
+    },
+    "devDependencies": {
+        "vite-plus": "1.8.0"
+    },
+    "overrides": {
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+    },
+    "engines": {
+        "node": ">=20.19.0"
+    }
+}
