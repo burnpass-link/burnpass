@@ -1,6 +1,6 @@
 {
     "name": "@burnpass/crypto",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "The encryption and link formats behind burnpass.link one-time secrets and secret requests. Runs in browsers and Node with WebCrypto.",
     "keywords": [
         "aes-gcm",
