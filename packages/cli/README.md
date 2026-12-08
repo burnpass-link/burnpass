@@ -58,7 +58,7 @@ burnpass reveal <request id> --save-to .env --as STRIPE_API_KEY
 
 Without `--as`, `--save-to` writes the reply to a new file. A reply can be revealed once.
 
-Without `--save-to`, `reveal` copies the secret to your clipboard and clears it 45 seconds later, as long as you haven't copied something else since. It isn't printed, so it doesn't end up in your scrollback, a log or an agent's chat. Add `--print` when you do want it printed, for example to pipe it into another command. Where there's no clipboard, such as over SSH or in CI, `reveal` stops before revealing and asks for `--save-to` or `--print`.
+Without `--save-to`, `reveal` copies the secret to your clipboard and clears it 45 seconds later, as long as you haven't copied something else since. It isn't printed, so it stays out of your scrollback and logs. Add `--print` when you do want it printed, for example to pipe it into another command. Where there's no clipboard, such as over SSH or in CI, `reveal` stops before revealing and asks for `--save-to` or `--print`.
 
 Clipboard managers that keep a history may still hold a copy, so `--save-to` is the better choice for anything you keep.
 
@@ -70,7 +70,9 @@ burnpass cancel <request id>
 
 ## Using it with AI agents
 
-Let the agent run `burnpass` with `--file`, `--env` and `--save-to`, so the secret goes from a file to the encryption, or from a revealed link to a file, without the agent ever seeing it. If an agent runs `reveal` without `--save-to`, the secret goes to your clipboard, not into the chat. Don't paste secrets into the chat.
+Agents like Claude Code can run `burnpass` for you. With `--file`, `--env` and `--save-to`, the secret moves between your files and the link, and the agent works with the link. If an agent runs `reveal` without `--save-to`, the secret goes to your clipboard.
+
+For Claude, install the [BurnPass plugin](https://github.com/burnpass-link/burnpass/tree/main/plugins/burnpass), which teaches it all of this.
 
 ## What's kept on your computer
 

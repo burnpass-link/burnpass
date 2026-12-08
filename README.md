@@ -11,7 +11,16 @@ Everything here encrypts on your own machine. The BurnPass server only ever stor
 | [`burnpass`](packages/cli)             | The command line tool: `npx burnpass share < password.txt`.                      |
 | [`@burnpass/crypto`](packages/crypto)  | The encryption and link formats the site uses, for anyone building on the API.   |
 
-An agent skill and a Claude plugin come next, then an MCP server, all built on the same packages.
+## Claude plugin
+
+[`plugins/burnpass`](plugins/burnpass) is a Claude plugin with a skill that teaches Claude to share and request secrets with the CLI, without the secret appearing in the conversation:
+
+```bash
+claude plugin marketplace add burnpass-link/burnpass
+claude plugin install burnpass@burnpass
+```
+
+An MCP server comes next, built on the same packages.
 
 ## Working on this repo
 
@@ -27,6 +36,8 @@ npm run build
 ## Releasing
 
 To release a package, bump `version` in its `package.json` in a pull request. Once it's merged into `main`, the Publish workflow puts every package whose version isn't on npm yet onto npm, `@burnpass/crypto` before `burnpass`. It publishes with npm trusted publishing, so no npm token is kept in the repo and each release carries provenance.
+
+The plugin runs a pinned CLI version. When you release `burnpass`, update `burnpass@x.y.z` in `plugins/burnpass/skills/burnpass/SKILL.md` and `plugins/burnpass/README.md`, and bump `version` in `plugins/burnpass/.claude-plugin/plugin.json`.
 
 ## Reporting a security problem
 
