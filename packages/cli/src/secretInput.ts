@@ -4,22 +4,20 @@ import { parseEnv } from 'node:util';
 import { CommandError } from './cli.ts';
 import type { Terminal } from './terminal.ts';
 
-export type SecretSource =
-    | { kind: 'terminal' }
-    | { kind: 'env'; name: string }
-    | { kind: 'file'; path: string }
-    | { kind: 'envFile'; path: string; key: string };
+export type SecretFileSource = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
+
+export type SecretSource = { kind: 'terminal' } | { kind: 'env'; name: string } | SecretFileSource;
 
 export type PassphraseSource = { kind: 'none' } | { kind: 'terminal' } | { kind: 'env'; name: string };
 
 export type PassphraseToRevealSource = { kind: 'terminal' } | { kind: 'env'; name: string };
 
 export const readSecret = async (source: SecretSource, terminal: Terminal): Promise<string> => {
-    const secret = await readSecretFrom(source, terminal);
+    return rejectEmptySecret(await readSecretFrom(source, terminal));
+};
 
-    if (secret === '') throw new CommandError('The secret is empty, so there is nothing to share.');
-
-    return secret;
+export const readSecretFile = async (source: SecretFileSource): Promise<string> => {
+    return rejectEmptySecret(await readSecretFileContents(source));
 };
 
 export const readPassphrase = async (source: PassphraseSource, terminal: Terminal): Promise<string> => {
@@ -47,12 +45,26 @@ const readSecretFrom = async (source: SecretSource, terminal: Terminal): Promise
         case 'env':
             return readEnvironmentVariable(source.name, terminal.env);
         case 'file':
-            return withoutTrailingNewline(await readFileContents(source.path));
         case 'envFile':
-            return readEnvFileKey(source.path, source.key);
+            return readSecretFileContents(source);
         case 'terminal':
             return terminal.stdin.isTTY ? terminal.askHiddenQuestion('Secret: ') : readStdin(terminal.stdin);
     }
+};
+
+const readSecretFileContents = async (source: SecretFileSource): Promise<string> => {
+    switch (source.kind) {
+        case 'file':
+            return withoutTrailingNewline(await readFileContents(source.path));
+        case 'envFile':
+            return readEnvFileKey(source.path, source.key);
+    }
+};
+
+const rejectEmptySecret = (secret: string): string => {
+    if (secret === '') throw new CommandError('The secret is empty, so there is nothing to share.');
+
+    return secret;
 };
 
 const readEnvironmentVariable = (name: string, env: NodeJS.ProcessEnv): string => {

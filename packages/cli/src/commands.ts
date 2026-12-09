@@ -1,21 +1,24 @@
 import { parseArgs } from 'node:util';
 
 import packageJson from '../package.json' with { type: 'json' };
-import { ApiRequestError } from './burnPassClient.ts';
-import { CommandError, createCli } from './cli.ts';
+import { CommandError, createCli, describeFailure } from './cli.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
-import { readExpiry } from './expiry.ts';
+import { describeExpiry, readExpiry } from './expiry.ts';
 import { readShareLink } from '@burnpass/crypto';
 
-import type { RevealDestination } from './revealDestination.ts';
+import { fileDestination, type RevealDestination } from './revealDestination.ts';
 import { cancelSecretRequest, requestSecret, revealReply } from './secretRequests.ts';
 import { destroySecret, revealSecret, shareSecret } from './secrets.ts';
-import type { PassphraseSource, PassphraseToRevealSource, SecretSource } from './secretInput.ts';
+import {
+    readPassphrase,
+    readSecret,
+    type PassphraseSource,
+    type PassphraseToRevealSource,
+    type SecretSource,
+} from './secretInput.ts';
 import type { Terminal } from './terminal.ts';
 
 type Command = (args: string[], terminal: Terminal) => Promise<void>;
-
-const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HELP_COMMANDS = new Set(['help', '--help', '-h']);
 const VERSION_COMMANDS = new Set(['version', '--version', '-v']);
 
@@ -28,6 +31,7 @@ Usage:
   burnpass request <label> [--name "Your name"] [--expires 1h|1d|3d|7d]
   burnpass reveal <reply link or request id> [--save-to PATH [--as NAME] | --print]
   burnpass cancel <reply link or request id>
+  burnpass mcp [--folder PATH]...
 
 Examples:
   burnpass share < password.txt
@@ -38,6 +42,7 @@ Examples:
 
 With no --env or --file, share reads the secret from stdin, or asks for it in the terminal.
 With no --save-to, reveal copies to your clipboard and clears it after ${CLIPBOARD_CLEAR_DELAY_SECONDS} seconds. Add --print to print it.
+burnpass mcp runs a local MCP server for AI tools. It only reads and writes files inside --folder, which defaults to the current folder.
 Set BURNPASS_ORIGIN to use another BurnPass server.`;
 
 export const runBurnPass = async (args: string[], terminal: Terminal): Promise<number> => {
@@ -65,20 +70,29 @@ const runShare: Command = async (args, terminal) => {
         },
     });
 
-    await shareSecret(
+    const secretSource = readSecretSource(options);
+    const passphraseSource = readPassphraseSource(options);
+    const expiresIn = readExpiry(options.expires);
+    const cli = createCli(terminal);
+    const shared = await shareSecret(
         {
-            secretSource: readSecretSource(options),
-            passphraseSource: readPassphraseSource(options),
-            expiresIn: readExpiry(options.expires),
+            secret: await readSecret(secretSource, terminal),
+            passphrase: await readPassphrase(passphraseSource, terminal),
+            expiresIn,
         },
-        createCli(terminal),
+        cli,
     );
+
+    terminal.writeOutput(shared.shareLink);
+    terminal.writeNotice(`This link works once and expires ${describeExpiry(shared.expiresIn)}.`);
+    terminal.writeNotice(`To destroy it before then, run: burnpass destroy ${shared.secretId}`);
 };
 
 const runDestroy: Command = async (args, terminal) => {
     const { positionals } = parseArgs({ args, allowPositionals: true });
 
     await destroySecret(readSingleArgument(positionals, 'a share link or secret id'), createCli(terminal));
+    terminal.writeNotice('Destroyed. The link no longer opens.');
 };
 
 const runRequest: Command = async (args, terminal) => {
@@ -88,7 +102,7 @@ const runRequest: Command = async (args, terminal) => {
         options: { name: { type: 'string' }, expires: { type: 'string' } },
     });
 
-    await requestSecret(
+    const requested = await requestSecret(
         {
             label: readSingleArgument(positionals, 'a label saying what you are asking for'),
             requesterName: options.name ?? '',
@@ -96,6 +110,12 @@ const runRequest: Command = async (args, terminal) => {
         },
         createCli(terminal),
     );
+
+    terminal.writeOutput(requested.requestLink);
+    terminal.writeNotice(
+        `Send this request link to the person you're asking. It expires ${describeExpiry(requested.expiresIn)}.`,
+    );
+    terminal.writeNotice(`When they reply, run: burnpass reveal ${requested.secretRequestId} --save-to .env --as NAME`);
 };
 
 const runReveal: Command = async (args, terminal) => {
@@ -126,6 +146,14 @@ const runCancel: Command = async (args, terminal) => {
     const { positionals } = parseArgs({ args, allowPositionals: true });
 
     await cancelSecretRequest(readSingleArgument(positionals, 'a reply link or request id'), createCli(terminal));
+    terminal.writeNotice('Cancelled. The request link no longer works.');
+};
+
+const runMcp: Command = async (args, terminal) => {
+    const { values: options } = parseArgs({ args, options: { folder: { type: 'string', multiple: true } } });
+    const { serveBurnPassMcp } = await import('./mcp/server.ts');
+
+    await serveBurnPassMcp(options.folder ?? [process.cwd()], terminal.env);
 };
 
 const COMMAND_BY_NAME = new Map<string, Command>([
@@ -134,6 +162,7 @@ const COMMAND_BY_NAME = new Map<string, Command>([
     ['request', runRequest],
     ['reveal', runReveal],
     ['cancel', runCancel],
+    ['mcp', runMcp],
 ]);
 
 const runCommand = async (commandName: string, commandArgs: string[], terminal: Terminal): Promise<void> => {
@@ -186,21 +215,15 @@ const readRevealDestination = ({
 }): RevealDestination => {
     if (shouldPrint && saveTo) throw new CommandError('Pick one of --save-to or --print.');
     if (key && !saveTo) throw new CommandError('--as names the key in a .env file, so add --save-to PATH.');
-    if (key && !ENV_KEY_PATTERN.test(key)) throw new CommandError(`${key} can't be used as a .env key.`);
-    if (saveTo && key) return { kind: 'envFile', path: saveTo, key };
-    if (saveTo) return { kind: 'file', path: saveTo };
+    if (saveTo) return fileDestination(saveTo, key);
 
     return shouldPrint ? { kind: 'terminal' } : { kind: 'clipboard' };
 };
 
 const describeError = (error: unknown): string => {
-    if (error instanceof CommandError || error instanceof ApiRequestError) return error.message;
     if (isArgumentError(error)) return `${error.message}\nRun burnpass help to see the options.`;
-    if (error instanceof TypeError && error.message === 'fetch failed') {
-        return "Couldn't reach BurnPass. Check your connection.";
-    }
 
-    return error instanceof Error ? error.message : String(error);
+    return describeFailure(error);
 };
 
 const isArgumentError = (error: unknown): error is Error => {

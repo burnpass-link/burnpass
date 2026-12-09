@@ -1,27 +1,42 @@
 import { BURNPASS_ORIGIN } from '@burnpass/crypto';
 
-import { createBurnPassClient, type BurnPassClient } from './burnPassClient.ts';
+import { ApiRequestError, createBurnPassClient, type BurnPassClient } from './burnPassClient.ts';
 import { createSavedLinks, savedLinksPath, type SavedLinks } from './savedLinks.ts';
 import type { Terminal } from './terminal.ts';
 
-export interface Cli {
+export interface BurnPassConnection {
     origin: string;
     burnPass: BurnPassClient;
     savedLinks: SavedLinks;
+}
+
+export interface Cli extends BurnPassConnection {
     terminal: Terminal;
 }
 
 export class CommandError extends Error {}
 
-export const createCli = (terminal: Terminal): Cli => {
-    const origin = readOrigin(terminal.env.BURNPASS_ORIGIN ?? BURNPASS_ORIGIN);
+export const connectToBurnPass = (env: NodeJS.ProcessEnv): BurnPassConnection => {
+    const origin = readOrigin(env.BURNPASS_ORIGIN ?? BURNPASS_ORIGIN);
 
     return {
         origin,
         burnPass: createBurnPassClient(origin),
-        savedLinks: createSavedLinks(savedLinksPath(terminal.env)),
-        terminal,
+        savedLinks: createSavedLinks(savedLinksPath(env)),
     };
+};
+
+export const createCli = (terminal: Terminal): Cli => {
+    return { ...connectToBurnPass(terminal.env), terminal };
+};
+
+export const describeFailure = (error: unknown): string => {
+    if (error instanceof CommandError || error instanceof ApiRequestError) return error.message;
+    if (error instanceof TypeError && error.message === 'fetch failed') {
+        return "Couldn't reach BurnPass. Check your connection.";
+    }
+
+    return error instanceof Error ? error.message : String(error);
 };
 
 const readOrigin = (origin: string): string => {

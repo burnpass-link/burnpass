@@ -74,6 +74,33 @@ Agents like Claude Code can run `burnpass` for you. With `--file`, `--env` and `
 
 For Claude, install the [BurnPass plugin](https://github.com/burnpass-link/burnpass/tree/main/plugins/burnpass), which teaches it all of this.
 
+### As an MCP server
+
+AI tools without a shell, or ones you'd rather not give one, can use `burnpass mcp`. It runs on your computer and talks to the tool over stdio, so secrets are still encrypted here.
+
+Claude Code:
+
+```bash
+claude mcp add burnpass -- npx -y burnpass mcp
+```
+
+Cursor (`.cursor/mcp.json`) or VS Code (`.vscode/mcp.json`, under `"servers"`):
+
+```json
+{
+    "mcpServers": {
+        "burnpass": {
+            "command": "npx",
+            "args": ["-y", "burnpass", "mcp", "--folder", "${workspaceFolder}"]
+        }
+    }
+}
+```
+
+It gives the tool six tools: `share_secret_from_file`, `share_secret`, `destroy_secret`, `request_secret`, `save_reply_to_file` and `cancel_secret_request`. There's no tool to reveal a secret, so a secret never comes back into the conversation. Replies go straight into a file.
+
+It only reads and writes files inside `--folder`, which defaults to the folder it starts in. Pass `--folder` more than once to allow several. It refuses your home folder and the root of the disk, so a prompt can't talk it into sharing your SSH keys.
+
 ## What's kept on your computer
 
 Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire.

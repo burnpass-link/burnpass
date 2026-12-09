@@ -5,18 +5,28 @@ import { CommandError } from './cli.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import type { Terminal } from './terminal.ts';
 
-export type RevealDestination =
-    | { kind: 'clipboard' }
-    | { kind: 'terminal' }
-    | { kind: 'file'; path: string }
-    | { kind: 'envFile'; path: string; key: string };
+export type FileDestination = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
+
+export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | FileDestination;
 
 const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
+const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export const fileDestination = (path: string, key: string | undefined): FileDestination => {
+    if (key === undefined) return { kind: 'file', path };
+    if (!ENV_KEY_PATTERN.test(key)) throw new CommandError(`${key} can't be used as a .env key.`);
+
+    return { kind: 'envFile', path, key };
+};
 
 export const ensureDestinationIsReady = async (destination: RevealDestination, terminal: Terminal): Promise<void> => {
     if (destination.kind === 'clipboard' && !(await terminal.clipboard.isAvailable())) {
         throw new CommandError("There's no clipboard here to copy it to. Pass --save-to PATH, or --print to print it.");
     }
+    if (destination.kind === 'file' || destination.kind === 'envFile') await ensureFileDestinationIsReady(destination);
+};
+
+export const ensureFileDestinationIsReady = async (destination: FileDestination): Promise<void> => {
     if (destination.kind !== 'file') return;
 
     const doesFileExist = await access(destination.path).then(
@@ -45,13 +55,28 @@ export const saveRevealedText = async (
             terminal.writeOutput(revealedText);
             return;
         case 'file':
-            await saveToFile(destination.path, revealedText);
-            terminal.writeNotice(`Saved it to ${destination.path}.`);
-            return;
         case 'envFile':
-            await saveToEnvFile(destination.path, destination.key, revealedText);
-            terminal.writeNotice(`Saved it to ${destination.path} as ${destination.key}.`);
+            await saveToFileDestination(revealedText, destination);
+            terminal.writeNotice(describeSavedFile(destination));
             return;
+    }
+};
+
+export const saveToFileDestination = async (revealedText: string, destination: FileDestination): Promise<void> => {
+    switch (destination.kind) {
+        case 'file':
+            return saveToFile(destination.path, revealedText);
+        case 'envFile':
+            return saveToEnvFile(destination.path, destination.key, revealedText);
+    }
+};
+
+export const describeSavedFile = (destination: FileDestination): string => {
+    switch (destination.kind) {
+        case 'file':
+            return `Saved it to ${destination.path}.`;
+        case 'envFile':
+            return `Saved it to ${destination.path} as ${destination.key}.`;
     }
 };
 
@@ -96,5 +121,5 @@ const escapeRegExp = (text: string): string => {
 };
 
 const describeExistingFile = (path: string): string => {
-    return `${path} already exists. Pick a new file, or add --as NAME to write into a .env file.`;
+    return `${path} already exists, so it was left alone. Pick a new file, or name a key to write it into a .env file.`;
 };
