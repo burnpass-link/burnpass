@@ -74,6 +74,22 @@ jobs:
                       "$archive"
                   tar xzf "$archive" mcp-publisher
                   rm -f "$archive" "$archive.sigstore.json"
+            - name: Wait until npm serves the new version
+              run: |
+                  name=$(node -p "require('./package.json').name")
+                  version=$(node -p "require('./package.json').version")
+
+                  for attempt in $(seq 1 30); do
+                      if curl --fail --silent --output /dev/null "https://registry.npmjs.org/$name/$version"; then
+                          echo "$name@$version is on npm."
+                          exit 0
+                      fi
+                      echo "$name@$version isn't on npm yet. Checking again in 10 seconds."
+                      sleep 10
+                  done
+
+                  echo "$name@$version still isn't on npm after 5 minutes."
+                  exit 1
             - name: Sign in to the MCP Registry with this workflow's GitHub identity
               run: ./mcp-publisher login github-oidc
             - name: Publish server.json to the MCP Registry
