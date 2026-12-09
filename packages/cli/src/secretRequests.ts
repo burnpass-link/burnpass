@@ -29,7 +29,7 @@ export interface NewSecretRequest {
     expiresIn: ExpiryOption;
 }
 
-export interface RequestedSecret {
+export interface SecretRequest {
     requestLink: string;
     secretRequestId: string;
     expiresIn: ExpiryOption;
@@ -38,7 +38,7 @@ export interface RequestedSecret {
 export const requestSecret = async (
     { label, requesterName, expiresIn }: NewSecretRequest,
     { origin, burnPass, savedLinks }: BurnPassConnection,
-): Promise<RequestedSecret> => {
+): Promise<SecretRequest> => {
     const labelKey = createLabelKey();
     const labelEncryptionKey = await importLabelKey(labelKey);
     const { publicKey, privateKey } = await createRequestKeys();
@@ -66,7 +66,7 @@ export const revealReply = async (
     const replyLink = await findReplyLink(replyLinkOrRequestId, cli.savedLinks);
     await ensureDestinationIsReady(destination, cli.terminal);
 
-    await saveRevealedText(await takeReply(replyLink, cli), destination, cli.terminal);
+    await saveRevealedText(await revealAndForgetReply(replyLink, cli), destination, cli.terminal);
 };
 
 export const saveReplyToFile = async (
@@ -77,7 +77,7 @@ export const saveReplyToFile = async (
     const replyLink = await findReplyLink(replyLinkOrRequestId, connection.savedLinks);
     await ensureFileDestinationIsReady(destination);
 
-    await saveToFileDestination(await takeReply(replyLink, connection), destination);
+    await saveToFileDestination(await revealAndForgetReply(replyLink, connection), destination);
 };
 
 export const cancelSecretRequest = async (
@@ -94,7 +94,7 @@ export const cancelSecretRequest = async (
     await savedLinks.secretRequests.forget(secretRequestId);
 };
 
-const takeReply = async (
+const revealAndForgetReply = async (
     { secretRequestId, keys }: ReplyLink,
     { burnPass, savedLinks }: BurnPassConnection,
 ): Promise<string> => {

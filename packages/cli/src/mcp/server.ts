@@ -3,9 +3,9 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 
 import packageJson from '../../package.json' with { type: 'json' };
-import { connectToBurnPass, describeFailure, type BurnPassConnection } from '../cli.ts';
+import { createBurnPassConnection, describeFailure, type BurnPassConnection } from '../cli.ts';
 import { describeExpiry, EXPIRY_OPTIONS } from '../expiry.ts';
-import { describeSavedFile, fileDestination } from '../revealDestination.ts';
+import { describeSavedFile, readFileDestination } from '../revealDestination.ts';
 import { readSecretFile } from '../secretInput.ts';
 import { cancelSecretRequest, requestSecret, saveReplyToFile } from '../secretRequests.ts';
 import { destroySecret, shareSecret, type SharedSecret } from '../secrets.ts';
@@ -43,8 +43,10 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
         },
         ({ path, key, expires_in: expiresIn }) =>
             runTool(async () => {
-                const source = key ? { kind: 'envFile' as const, path, key } : { kind: 'file' as const, path };
-                const secret = await readSecretFile({ ...source, path: await allowedFolders.resolveFileToRead(path) });
+                const realPath = await allowedFolders.resolveFileToRead(path);
+                const secret = await readSecretFile(
+                    key ? { kind: 'envFile', path: realPath, key } : { kind: 'file', path: realPath },
+                );
 
                 return describeSharedSecret(await shareSecret({ secret, passphrase: '', expiresIn }, connection));
             }),
@@ -133,10 +135,11 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
         },
         ({ secret_request_id: secretRequestId, path, key }) =>
             runTool(async () => {
-                const destination = fileDestination(await allowedFolders.resolveFileToWrite(path), key);
-                await saveReplyToFile(secretRequestId, destination, connection);
+                const destination = readFileDestination(path, key);
+                const realPath = await allowedFolders.resolveFileToWrite(path);
+                await saveReplyToFile(secretRequestId, { ...destination, path: realPath }, connection);
 
-                return describeSavedFile(fileDestination(path, key));
+                return describeSavedFile(destination);
             }),
     );
 
@@ -160,7 +163,7 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
 };
 
 export const serveBurnPassMcp = async (requestedFolders: string[], env: NodeJS.ProcessEnv): Promise<void> => {
-    const connection = connectToBurnPass(env);
+    const connection = createBurnPassConnection(env);
     const allowedFolders = await createAllowedFolders(requestedFolders);
 
     serveStdio(() => createBurnPassMcpServer(connection, allowedFolders));
@@ -174,9 +177,9 @@ const describeSharedSecret = ({ shareLink, secretId, expiresIn }: SharedSecret):
     ].join('\n');
 };
 
-const runTool = async (describeOutcome: () => Promise<string>): Promise<CallToolResult> => {
+const runTool = async (useTool: () => Promise<string>): Promise<CallToolResult> => {
     try {
-        return { content: [{ type: 'text', text: await describeOutcome() }] };
+        return { content: [{ type: 'text', text: await useTool() }] };
     } catch (error) {
         return { content: [{ type: 'text', text: describeFailure(error) }], isError: true };
     }

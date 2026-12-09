@@ -12,7 +12,7 @@ export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | F
 const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-export const fileDestination = (path: string, key: string | undefined): FileDestination => {
+export const readFileDestination = (path: string, key: string | undefined): FileDestination => {
     if (key === undefined) return { kind: 'file', path };
     if (!ENV_KEY_PATTERN.test(key)) throw new CommandError(`${key} can't be used as a .env key.`);
 

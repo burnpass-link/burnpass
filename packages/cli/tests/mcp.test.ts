@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
-import { connectToBurnPass } from '../src/cli.ts';
+import { createBurnPassConnection } from '../src/cli.ts';
 import { createAllowedFolders } from '../src/mcp/allowedFolders.ts';
 import { createBurnPassMcpServer } from '../src/mcp/server.ts';
 import { startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
@@ -22,7 +22,7 @@ beforeEach(async () => {
     projectFolder = join(workDirectory, 'project');
     await mkdir(projectFolder);
 
-    const connection = connectToBurnPass({
+    const connection = createBurnPassConnection({
         BURNPASS_ORIGIN: burnPass.origin,
         XDG_CONFIG_HOME: join(workDirectory, 'config'),
     });
@@ -46,8 +46,8 @@ const callTool = async (name: string, toolArguments: Record<string, unknown>) =>
     return { text, isError };
 };
 
-const readLink = (text: string, label: string): string => {
-    return new RegExp(`${label}: (\\S+)`).exec(text)![1];
+const findLink = (text: string, linkName: string): string => {
+    return new RegExp(`${linkName}: (\\S+)`).exec(text)![1];
 };
 
 const openSharedSecret = async (shareLink: string) => {
@@ -87,7 +87,7 @@ test('a key from a .env file is shared without the secret reaching the conversat
 
     expect(shared.isError).toBe(false);
     expect(shared.text).not.toContain('staging-db-password');
-    expect(await openSharedSecret(readLink(shared.text, 'Share link'))).toBe('staging-db-password');
+    expect(await openSharedSecret(findLink(shared.text, 'Share link'))).toBe('staging-db-password');
 });
 
 test('files outside the project folder are refused', async () => {
@@ -108,12 +108,12 @@ test('a secret given as text is shared as a link', async () => {
     const shared = await callTool('share_secret', { secret: 'office-wifi-2291', expires_in: '1h' });
 
     expect(shared.text).toContain('expires in 1 hour');
-    expect(await openSharedSecret(readLink(shared.text, 'Share link'))).toBe('office-wifi-2291');
+    expect(await openSharedSecret(findLink(shared.text, 'Share link'))).toBe('office-wifi-2291');
 });
 
 test('a shared secret is destroyed by its id', async () => {
     const shared = await callTool('share_secret', { secret: 'office-wifi-2291' });
-    const { secretId } = readShareLink(readLink(shared.text, 'Share link'))!;
+    const { secretId } = readShareLink(findLink(shared.text, 'Share link'))!;
 
     const destroyed = await callTool('destroy_secret', { secret_id: secretId });
 
@@ -124,7 +124,7 @@ test('a shared secret is destroyed by its id', async () => {
 test('a reply is saved into a .env file without reaching the conversation', async () => {
     await writeFile(join(projectFolder, '.env'), 'APP_NAME=shop\n');
     const requested = await callTool('request_secret', { label: 'Stripe API key', requester_name: 'Sam' });
-    const secretRequestId = await replyTo(readLink(requested.text, 'Request link'), 'sk_live_51Hx');
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
 
     const saved = await callTool('save_reply_to_file', {
         secret_request_id: secretRequestId,
@@ -141,7 +141,7 @@ test('a reply is saved into a .env file without reaching the conversation', asyn
 
 test('a reply is not saved outside the project folder, and stays waiting', async () => {
     const requested = await callTool('request_secret', { label: 'Stripe API key' });
-    const secretRequestId = await replyTo(readLink(requested.text, 'Request link'), 'sk_live_51Hx');
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
 
     const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: '../stolen.txt' });
 
@@ -151,7 +151,7 @@ test('a reply is not saved outside the project folder, and stays waiting', async
 
 test('a secret request is cancelled by its id', async () => {
     const requested = await callTool('request_secret', { label: 'Stripe API key' });
-    const { secretRequestId } = readRequestLink(readLink(requested.text, 'Request link'))!;
+    const { secretRequestId } = readRequestLink(findLink(requested.text, 'Request link'))!;
 
     const cancelled = await callTool('cancel_secret_request', { secret_request_id: secretRequestId });
 

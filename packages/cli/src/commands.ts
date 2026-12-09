@@ -6,7 +6,7 @@ import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import { describeExpiry, readExpiry } from './expiry.ts';
 import { readShareLink } from '@burnpass/crypto';
 
-import { fileDestination, type RevealDestination } from './revealDestination.ts';
+import { readFileDestination, type RevealDestination } from './revealDestination.ts';
 import { cancelSecretRequest, requestSecret, revealReply } from './secretRequests.ts';
 import { destroySecret, revealSecret, shareSecret } from './secrets.ts';
 import {
@@ -215,7 +215,7 @@ const readRevealDestination = ({
 }): RevealDestination => {
     if (shouldPrint && saveTo) throw new CommandError('Pick one of --save-to or --print.');
     if (key && !saveTo) throw new CommandError('--as names the key in a .env file, so add --save-to PATH.');
-    if (saveTo) return fileDestination(saveTo, key);
+    if (saveTo) return readFileDestination(saveTo, key);
 
     return shouldPrint ? { kind: 'terminal' } : { kind: 'clipboard' };
 };
