@@ -12,7 +12,7 @@ export interface AllowedFolders {
 
 export const createAllowedFolders = async (requestedFolders: string[]): Promise<AllowedFolders> => {
     const folders = await Promise.all(requestedFolders.map(resolveAllowedFolder));
-    const [workingFolder] = folders;
+    const [projectFolder] = folders;
 
     const ensureIsInsideAllowedFolders = (requestedPath: string, realPath: string): string => {
         if (!folders.some((folder) => isInsideFolder(realPath, folder))) {
@@ -27,14 +27,14 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
     return {
         folders,
         resolveFileToRead: async (path) => {
-            const realPath = await realpath(resolve(workingFolder, path)).catch(() => {
+            const realPath = await realpath(resolve(projectFolder, path)).catch(() => {
                 throw new CommandError(`Couldn't read ${path}.`);
             });
 
             return ensureIsInsideAllowedFolders(path, realPath);
         },
         resolveFileToWrite: async (path) => {
-            const absolutePath = resolve(workingFolder, path);
+            const absolutePath = resolve(projectFolder, path);
             const realPath =
                 (await realpath(absolutePath).catch(() => null)) ??
                 resolve(await resolveExistingFolder(dirname(absolutePath), path), basename(absolutePath));

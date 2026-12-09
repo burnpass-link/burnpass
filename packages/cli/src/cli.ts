@@ -16,7 +16,7 @@ export interface Cli extends BurnPassConnection {
 
 export class CommandError extends Error {}
 
-export const connectToBurnPass = (env: NodeJS.ProcessEnv): BurnPassConnection => {
+export const createBurnPassConnection = (env: NodeJS.ProcessEnv): BurnPassConnection => {
     const origin = readOrigin(env.BURNPASS_ORIGIN ?? BURNPASS_ORIGIN);
 
     return {
@@ -27,7 +27,7 @@ export const connectToBurnPass = (env: NodeJS.ProcessEnv): BurnPassConnection =>
 };
 
 export const createCli = (terminal: Terminal): Cli => {
-    return { ...connectToBurnPass(terminal.env), terminal };
+    return { ...createBurnPassConnection(terminal.env), terminal };
 };
 
 export const describeFailure = (error: unknown): string => {
