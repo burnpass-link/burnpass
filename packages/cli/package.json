@@ -1,10 +1,11 @@
 {
     "name": "burnpass",
-    "version": "0.1.2",
-    "description": "Share a password through a burnpass.link one-time link from your terminal. Encrypts on your machine, so the server only sees ciphertext.",
+    "version": "0.2.0",
+    "description": "Share a password through a burnpass.link one-time link from your terminal or your AI tools. Encrypts on your machine, so the server only sees ciphertext.",
     "keywords": [
         "burnpass",
         "cli",
+        "mcp",
         "one-time secret",
         "password sharing"
     ],
@@ -34,14 +35,18 @@
         "prepublishOnly": "vp run build"
     },
     "dependencies": {
-        "@burnpass/crypto": "^0.1.0"
+        "@burnpass/crypto": "^0.1.0",
+        "@modelcontextprotocol/server": "2.5.0",
+        "zod": "4.6.7"
     },
     "devDependencies": {
+        "@modelcontextprotocol/client": "2.5.0",
         "@types/node": "^26.6.5",
         "typescript": "^7.0.2",
         "vite-plus": "1.8.0"
     },
     "engines": {
         "node": ">=20.19.0"
-    }
+    },
+    "mcpName": "io.github.burnpass-link/burnpass"
 }
