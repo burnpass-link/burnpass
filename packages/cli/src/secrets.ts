@@ -9,30 +9,27 @@ import {
 } from '@burnpass/crypto';
 
 import { ApiRequestError } from './burnPassClient.ts';
-import { CommandError, type Cli } from './cli.ts';
-import { describeExpiry, type ExpiryOption } from './expiry.ts';
+import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
+import type { ExpiryOption } from './expiry.ts';
 import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
-import {
-    readPassphrase,
-    readPassphraseToReveal,
-    readSecret,
-    type PassphraseSource,
-    type PassphraseToRevealSource,
-    type SecretSource,
-} from './secretInput.ts';
+import { readPassphraseToReveal, type PassphraseToRevealSource } from './secretInput.ts';
 
-export interface ShareSecretOptions {
-    secretSource: SecretSource;
-    passphraseSource: PassphraseSource;
+export interface NewSharedSecret {
+    secret: string;
+    passphrase: string;
+    expiresIn: ExpiryOption;
+}
+
+export interface SharedSecret {
+    shareLink: string;
+    secretId: string;
     expiresIn: ExpiryOption;
 }
 
 export const shareSecret = async (
-    { secretSource, passphraseSource, expiresIn }: ShareSecretOptions,
-    { origin, burnPass, savedLinks, terminal }: Cli,
-): Promise<void> => {
-    const secret = await readSecret(secretSource, terminal);
-    const passphrase = await readPassphrase(passphraseSource, terminal);
+    { secret, passphrase, expiresIn }: NewSharedSecret,
+    { origin, burnPass, savedLinks }: BurnPassConnection,
+): Promise<SharedSecret> => {
     const linkKey = createLinkKey();
     const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
     const stored = await burnPass.storeSecret({
@@ -43,9 +40,7 @@ export const shareSecret = async (
 
     await savedLinks.secrets.save(stored.id, { origin, manageToken: stored.manageToken, expiresAt: stored.expiresAt });
 
-    terminal.writeOutput(shareLinkUrl(origin, { secretId: stored.id, linkKey }));
-    terminal.writeNotice(`This link works once and expires ${describeExpiry(expiresIn)}.`);
-    terminal.writeNotice(`To destroy it before then, run: burnpass destroy ${stored.id}`);
+    return { shareLink: shareLinkUrl(origin, { secretId: stored.id, linkKey }), secretId: stored.id, expiresIn };
 };
 
 export const revealSecret = async (
@@ -72,7 +67,7 @@ export const revealSecret = async (
 
 export const destroySecret = async (
     shareLinkOrSecretId: string,
-    { burnPass, savedLinks, terminal }: Cli,
+    { burnPass, savedLinks }: BurnPassConnection,
 ): Promise<void> => {
     const secretId = readSecretId(shareLinkOrSecretId);
     const saved = await savedLinks.secrets.find(secretId);
@@ -89,8 +84,6 @@ export const destroySecret = async (
             : error;
     });
     await savedLinks.secrets.forget(secretId);
-
-    terminal.writeNotice('Destroyed. The link no longer opens.');
 };
 
 const rethrowAsRevealFailure = (error: unknown): never => {

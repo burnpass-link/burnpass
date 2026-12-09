@@ -11,21 +11,34 @@ import {
 } from '@burnpass/crypto';
 
 import { ApiRequestError } from './burnPassClient.ts';
-import { CommandError, type Cli } from './cli.ts';
-import { describeExpiry, type ExpiryOption } from './expiry.ts';
-import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
+import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
+import type { ExpiryOption } from './expiry.ts';
+import {
+    ensureDestinationIsReady,
+    ensureFileDestinationIsReady,
+    saveRevealedText,
+    saveToFileDestination,
+    type FileDestination,
+    type RevealDestination,
+} from './revealDestination.ts';
 import type { SavedLinks } from './savedLinks.ts';
 
-export interface RequestSecretOptions {
+export interface NewSecretRequest {
     label: string;
     requesterName: string;
     expiresIn: ExpiryOption;
 }
 
+export interface SecretRequest {
+    requestLink: string;
+    secretRequestId: string;
+    expiresIn: ExpiryOption;
+}
+
 export const requestSecret = async (
-    { label, requesterName, expiresIn }: RequestSecretOptions,
-    { origin, burnPass, savedLinks, terminal }: Cli,
-): Promise<void> => {
+    { label, requesterName, expiresIn }: NewSecretRequest,
+    { origin, burnPass, savedLinks }: BurnPassConnection,
+): Promise<SecretRequest> => {
     const labelKey = createLabelKey();
     const labelEncryptionKey = await importLabelKey(labelKey);
     const { publicKey, privateKey } = await createRequestKeys();
@@ -38,32 +51,38 @@ export const requestSecret = async (
 
     await savedLinks.secretRequests.save(stored.id, { origin, replyLink, expiresAt: stored.expiresAt });
 
-    terminal.writeOutput(requestLinkUrl(origin, stored.id, { labelKey, publicKey }));
-    terminal.writeNotice(
-        `Send this request link to the person you're asking. It expires ${describeExpiry(expiresIn)}.`,
-    );
-    terminal.writeNotice(`When they reply, run: burnpass reveal ${stored.id} --save-to .env --as NAME`);
+    return {
+        requestLink: requestLinkUrl(origin, stored.id, { labelKey, publicKey }),
+        secretRequestId: stored.id,
+        expiresIn,
+    };
 };
 
 export const revealReply = async (
     replyLinkOrRequestId: string,
     destination: RevealDestination,
-    { burnPass, savedLinks, terminal }: Cli,
+    cli: Cli,
 ): Promise<void> => {
-    const { secretRequestId, keys } = await findReplyLink(replyLinkOrRequestId, savedLinks);
-    await ensureDestinationIsReady(destination, terminal);
+    const replyLink = await findReplyLink(replyLinkOrRequestId, cli.savedLinks);
+    await ensureDestinationIsReady(destination, cli.terminal);
 
-    const encryptedReply = await burnPass.revealReply(secretRequestId, keys.manageToken).catch((error: unknown) => {
-        throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
-    });
+    await saveRevealedText(await revealAndForgetReply(replyLink, cli), destination, cli.terminal);
+};
 
-    await saveRevealedText(await decryptReply(encryptedReply, keys.privateKey), destination, terminal);
-    await savedLinks.secretRequests.forget(secretRequestId);
+export const saveReplyToFile = async (
+    replyLinkOrRequestId: string,
+    destination: FileDestination,
+    connection: BurnPassConnection,
+): Promise<void> => {
+    const replyLink = await findReplyLink(replyLinkOrRequestId, connection.savedLinks);
+    await ensureFileDestinationIsReady(destination);
+
+    await saveToFileDestination(await revealAndForgetReply(replyLink, connection), destination);
 };
 
 export const cancelSecretRequest = async (
     replyLinkOrRequestId: string,
-    { burnPass, savedLinks, terminal }: Cli,
+    { burnPass, savedLinks }: BurnPassConnection,
 ): Promise<void> => {
     const { secretRequestId, keys } = await findReplyLink(replyLinkOrRequestId, savedLinks);
 
@@ -73,8 +92,19 @@ export const cancelSecretRequest = async (
             : error;
     });
     await savedLinks.secretRequests.forget(secretRequestId);
+};
 
-    terminal.writeNotice('Cancelled. The request link no longer works.');
+const revealAndForgetReply = async (
+    { secretRequestId, keys }: ReplyLink,
+    { burnPass, savedLinks }: BurnPassConnection,
+): Promise<string> => {
+    const encryptedReply = await burnPass.revealReply(secretRequestId, keys.manageToken).catch((error: unknown) => {
+        throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
+    });
+    const reply = await decryptReply(encryptedReply, keys.privateKey);
+    await savedLinks.secretRequests.forget(secretRequestId);
+
+    return reply;
 };
 
 const findReplyLink = async (replyLinkOrRequestId: string, savedLinks: SavedLinks): Promise<ReplyLink> => {
