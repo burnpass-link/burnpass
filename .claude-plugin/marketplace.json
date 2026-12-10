@@ -1,6 +1,6 @@
 {
     "name": "burnpass",
-    "description": "BurnPass tools for Claude: share and request secrets through burnpass.link links that open once.",
+    "description": "BurnPass tools for Claude: share and request secrets through BurnPass links that open once.",
     "owner": {
         "name": "BurnPass",
         "url": "https://burnpass.link"
@@ -9,7 +9,7 @@
         {
             "name": "burnpass",
             "source": "./plugins/burnpass",
-            "description": "Share a password or API key through a burnpass.link link that opens once, or ask someone for one, without the secret appearing in the conversation."
+            "description": "Share a password or API key through a BurnPass link that opens once, or ask someone for one, without the secret appearing in the conversation."
         }
     ]
 }
