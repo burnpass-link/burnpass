@@ -24,7 +24,7 @@ claude plugin install burnpass@burnpass
 
 ## How it works
 
-- Claude runs the [`burnpass`](https://www.npmjs.com/package/burnpass) CLI with `npx --yes burnpass@0.1.2`.
+- Claude runs the [`burnpass`](https://www.npmjs.com/package/burnpass) CLI with `npx --yes burnpass@0.2.0`.
 - The secret is encrypted on your computer. Only the encrypted text is sent to burnpass.link.
 - The key is the part of the link after `#`, which never reaches the server.
 - Each link opens once, then the secret is gone.
