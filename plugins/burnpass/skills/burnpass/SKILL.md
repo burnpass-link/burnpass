@@ -11,7 +11,7 @@ Your job is to move secrets between files, environment variables, links and the 
 
 ## Running the CLI
 
-Run the CLI as `npx --yes burnpass@0.1.2`. In the commands below, `burnpass` stands for that. It needs Node 20.19 or later. Run `burnpass help` if you need the full usage.
+Run the CLI as `npx --yes burnpass@0.2.0`. In the commands below, `burnpass` stands for that. It needs Node 20.19 or later. Run `burnpass help` if you need the full usage.
 
 `share` and `request` print one link on stdout. Notices and errors go to stderr. A failed command exits with 1 and says what to do.
 
