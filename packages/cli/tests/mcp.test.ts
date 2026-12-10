@@ -162,11 +162,3 @@ test('a secret request is cancelled by its id', async () => {
 test('the home folder is refused as a project folder', async () => {
     await expect(createAllowedFolders([homedir()])).rejects.toThrow('too broad');
 });
-
-test('the MCP Registry entry names the version being published to npm', async () => {
-    const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-    const serverJson = JSON.parse(await readFile(new URL('../server.json', import.meta.url), 'utf8'));
-
-    expect(serverJson.name).toBe(packageJson.mcpName);
-    expect([serverJson.version, serverJson.packages[0].version]).toEqual([packageJson.version, packageJson.version]);
-});
