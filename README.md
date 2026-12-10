@@ -39,7 +39,7 @@ To release a package, bump `version` in its `package.json` in a pull request. On
 
 Releasing `burnpass` also publishes `packages/cli/server.json` to the MCP Registry as `io.github.burnpass-link/burnpass`. Bump `version` in `server.json` (both places) together with `package.json`; a test fails if they differ.
 
-The plugin runs a pinned CLI version. When you release `burnpass`, update `burnpass@x.y.z` in `plugins/burnpass/skills/burnpass/SKILL.md` and `plugins/burnpass/README.md`, and bump `version` in `plugins/burnpass/.claude-plugin/plugin.json`.
+The plugin always has the same version as the CLI it runs. When you release `burnpass`, set the same version in `plugins/burnpass/.claude-plugin/plugin.json` and in the `burnpass@x.y.z` pin in `plugins/burnpass/skills/burnpass/SKILL.md`; a test fails if they differ.
 
 ## Reporting a security problem
 
