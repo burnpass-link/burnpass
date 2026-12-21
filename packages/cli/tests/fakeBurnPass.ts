@@ -63,7 +63,7 @@ export const startFakeBurnPass = async () => {
         if (request.method === 'POST' && resource === 'secrets' && action === 'reveal') {
             const secret = secrets.get(id);
             if (!secret) return respond(response, 410, { message: "We couldn't find a secret for this link." });
-            if (secret.key_check !== undefined && secret.key_check !== body.key_check) {
+            if (secret.key_check && body.key_check && secret.key_check !== body.key_check) {
                 return respond(response, 422, {
                     errors: { key_check: ['This link looks changed or incomplete. Ask for the full link again.'] },
                 });

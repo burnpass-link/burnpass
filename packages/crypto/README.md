@@ -14,23 +14,31 @@ npm install @burnpass/crypto
 import { BURNPASS_ORIGIN, createLinkKey, deriveSecretKey, encrypt, shareLinkUrl } from '@burnpass/crypto';
 
 const linkKey = createLinkKey();
-const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, 'optional passphrase');
+const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, 'optional passphrase');
 const encrypted = await encrypt('staging-db-password', encryptionKey);
+const body = { ...encrypted, key_check: keyCheck, passphrase_proof: passphraseProof, expires_in: '1d' };
 ```
 
-Send `encrypted`, `keyCheck` and, when there is a passphrase, `passphraseProof` to the BurnPass API. It answers with the secret id, and `shareLinkUrl(BURNPASS_ORIGIN, { secretId, linkKey })` gives you the share link. The link key never goes to the server.
+Send `body` to `POST /api/secrets` (`passphrase_proof` is empty without a passphrase). It answers with the secret id, and `shareLinkUrl(BURNPASS_ORIGIN, { secretId, linkKey })` gives you the share link. The link key never goes to the server.
 
 ## Open a secret
 
 ```ts
-import { decrypt, deriveSecretKey, readShareLink } from '@burnpass/crypto';
+import { BURNPASS_ORIGIN, decrypt, deriveSecretKey, readShareLink } from '@burnpass/crypto';
 
 const { secretId, linkKey } = readShareLink(shareLink);
-const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
-const plaintext = await decrypt(encrypted, encryptionKey);
+const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, passphrase);
+const body = { key_check: keyCheck, passphrase_proof: passphraseProof };
+
+const response = await fetch(`${BURNPASS_ORIGIN}/api/secrets/${secretId}/reveal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+});
+const plaintext = await decrypt(await response.json(), encryptionKey);
 ```
 
-Send `keyCheck` too. The server checks it first, so a link that was changed on the way is refused without deleting the secret. The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
+The server checks `key_check` first, so a link that was changed on the way is refused without deleting the secret. The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
 
 ## Ask for a secret
 
