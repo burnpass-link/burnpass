@@ -14,7 +14,9 @@ export interface SecretKey {
 
 export class InvalidLinkKeyError extends Error {
     constructor() {
-        super('A link key is 43 characters of letters, digits, - and _.');
+        super(
+            "This link key isn't valid. A link key is 43 characters of letters, digits, - and _, so the link may have been changed or cut short.",
+        );
     }
 }
 

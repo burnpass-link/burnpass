@@ -64,7 +64,7 @@ export const revealSecret = async (
         .catch(rethrowAsRevealFailure);
     const secret = await decrypt(encryptedSecret, encryptionKey).catch(() => {
         throw new CommandError(
-            "The link key doesn't open this secret, and the secret is now gone. Ask for a new link.",
+            "This link couldn't open the secret, and the secret is now deleted. Ask the sender for a new link.",
         );
     });
 
@@ -100,7 +100,9 @@ const deriveSecretKeyOrRefuseLink = (linkKey: string, passphrase: string) =>
 
 const rethrowAsRevealFailure = (error: unknown): never => {
     throw error instanceof ApiRequestError && error.isGone
-        ? new CommandError('That secret is gone. It was revealed, destroyed or it expired.')
+        ? new CommandError(
+              'That secret is gone. It was opened or destroyed, or it has expired. Ask the sender for a new link. If you never opened this one, ask them to change the password too.',
+          )
         : error;
 };
 
