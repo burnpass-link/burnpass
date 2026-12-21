@@ -52,7 +52,7 @@ export const revealSecret = async (
     { secretId, linkKey }: ShareLink,
     passphraseSource: PassphraseToRevealSource,
     destination: RevealDestination,
-    { burnPass, savedLinks, terminal }: Cli,
+    { burnPass, savedLinks, terminal, unsavedTexts }: Cli,
 ): Promise<void> => {
     const found = await burnPass.findSecret(secretId).catch(rethrowAsRevealFailure);
     await ensureDestinationIsReady(destination, terminal);
@@ -68,8 +68,9 @@ export const revealSecret = async (
         );
     });
 
-    await saveRevealedText(secret, destination, terminal);
-    await savedLinks.secrets.forget(secretId);
+    await saveRevealedText(secret, destination, { terminal, unsavedTexts }).finally(() =>
+        forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId)),
+    );
 };
 
 export const destroySecret = async (
@@ -97,6 +98,8 @@ const deriveSecretKeyOrRefuseLink = (linkKey: string, passphrase: string) =>
     deriveSecretKey(linkKey, passphrase).catch((error: unknown) => {
         throw error instanceof InvalidLinkKeyError ? new CommandError(CHANGED_LINK_MESSAGE) : error;
     });
+
+const forgetSavedLinkIfPossible = (forget: () => Promise<void>): Promise<void> => forget().catch(() => undefined);
 
 const rethrowAsRevealFailure = (error: unknown): never => {
     throw error instanceof ApiRequestError && error.isGone

@@ -66,7 +66,7 @@ export const revealReply = async (
     const replyLink = await findReplyLink(replyLinkOrRequestId, cli.savedLinks, NOT_A_SHARE_OR_REPLY_LINK_MESSAGE);
     await ensureDestinationIsReady(destination, cli.terminal);
 
-    await saveRevealedText(await revealAndForgetReply(replyLink, cli), destination, cli.terminal);
+    await revealReplyAndSave(replyLink, cli, (reply) => saveRevealedText(reply, destination, cli));
 };
 
 export const saveReplyToFile = async (
@@ -77,7 +77,9 @@ export const saveReplyToFile = async (
     const replyLink = await findReplyLink(replyLinkOrRequestId, connection.savedLinks, NOT_A_REPLY_LINK_MESSAGE);
     await ensureFileDestinationIsReady(destination);
 
-    await saveToFileDestination(await revealAndForgetReply(replyLink, connection), destination);
+    await revealReplyAndSave(replyLink, connection, (reply) =>
+        saveToFileDestination(reply, destination, connection.unsavedTexts),
+    );
 };
 
 export const cancelSecretRequest = async (
@@ -94,17 +96,17 @@ export const cancelSecretRequest = async (
     await savedLinks.secretRequests.forget(secretRequestId);
 };
 
-const revealAndForgetReply = async (
+const revealReplyAndSave = async (
     { secretRequestId, keys }: ReplyLink,
     { burnPass, savedLinks }: BurnPassConnection,
-): Promise<string> => {
+    save: (reply: string) => Promise<void>,
+): Promise<void> => {
     const encryptedReply = await burnPass.revealReply(secretRequestId, keys.manageToken).catch((error: unknown) => {
         throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
     });
     const reply = await decryptReply(encryptedReply, keys.privateKey);
-    await savedLinks.secretRequests.forget(secretRequestId);
 
-    return reply;
+    await save(reply).finally(() => savedLinks.secretRequests.forget(secretRequestId).catch(() => undefined));
 };
 
 const NOT_A_REPLY_LINK_MESSAGE = "That isn't a BurnPass reply link.";

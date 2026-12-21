@@ -11,7 +11,12 @@ export interface BurnPassRun {
 
 export const runBurnPassInTest = async (
     args: string[],
-    { env, stdin = '', hasClipboard = true }: { env: NodeJS.ProcessEnv; stdin?: string; hasClipboard?: boolean },
+    {
+        env,
+        stdin = '',
+        hasClipboard = true,
+        clipboardFails = false,
+    }: { env: NodeJS.ProcessEnv; stdin?: string; hasClipboard?: boolean; clipboardFails?: boolean },
 ): Promise<BurnPassRun> => {
     const outputLines: string[] = [];
     const noticeLines: string[] = [];
@@ -24,6 +29,9 @@ export const runBurnPassInTest = async (
         clipboard: {
             isAvailable: async () => hasClipboard,
             copyUntilCleared: async (text) => {
+                if (clipboardFails) {
+                    throw new Error('The clipboard stopped working.');
+                }
                 copiedToClipboard.push(text);
             },
         },

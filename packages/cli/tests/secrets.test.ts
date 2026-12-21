@@ -1,10 +1,12 @@
 import { createLinkKey, decrypt, deriveSecretKey, encrypt, readShareLink, shareLinkUrl } from '@burnpass/crypto';
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
+import { saveToFileDestination } from '../src/revealDestination.ts';
 import { CHANGED_LINK_MESSAGE } from '../src/secrets.ts';
+import { createUnsavedTexts, UNSAVED_TEXT_PREFIX } from '../src/unsavedTexts.ts';
 import { startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
 import { runBurnPassInTest } from './runBurnPassInTest.ts';
 
@@ -350,4 +352,146 @@ test('a web address that is neither a share link nor a reply link is not reveale
     expect(revealed.notices).toBe(
         "That isn't a BurnPass share link or reply link. Copy the whole link again and try once more.",
     );
+});
+
+const UNQUOTABLE_SECRET = `it's "a" \`b\``;
+
+const readUnsavedFiles = async () => {
+    const directory = join(workDirectory, 'config', 'burnpass');
+    const names = (await readdir(directory).catch(() => [])).filter((name) => name.startsWith(UNSAVED_TEXT_PREFIX));
+
+    return Promise.all(
+        names.map(async (name) => ({
+            path: join(directory, name),
+            text: await readFile(join(directory, name), 'utf8'),
+            mode: (await stat(join(directory, name))).mode & 0o777,
+        })),
+    );
+};
+
+test.each([
+    ['a folder that does not exist', ['--save-to', 'missing/secret.txt'], 'The folder'],
+    ['a folder that does not exist for a .env key', ['--save-to', 'missing/.env', '--as', 'DB_PASSWORD'], 'The folder'],
+    [
+        'a folder where a .env file should be',
+        ['--save-to', 'a-folder', '--as', 'DB_PASSWORD'],
+        'is a folder, not a file',
+    ],
+])('a share link is not opened when the place to save it is %s', async (_, saveArguments, expectedNotice) => {
+    await mkdir(join(workDirectory, 'a-folder'));
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+    const [saveFlag, relativePath, ...keyArguments] = saveArguments;
+
+    const revealed = await runBurnPassInTest(
+        ['reveal', shared.output, saveFlag, join(workDirectory, relativePath), ...keyArguments],
+        { env },
+    );
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toContain(expectedNotice);
+    expect(revealed.notices).toContain('nothing was opened');
+    expect(burnPass.revealRequests).toEqual([]);
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('a share link is not opened when the folder to save it in cannot be written to', async () => {
+    const readOnlyFolder = join(workDirectory, 'read-only');
+    await mkdir(readOnlyFolder);
+    await chmod(readOnlyFolder, 0o500);
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const revealed = await runBurnPassInTest(
+        ['reveal', shared.output, '--save-to', join(readOnlyFolder, 'secret.txt')],
+        {
+            env,
+        },
+    );
+    await chmod(readOnlyFolder, 0o700);
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toContain("Can't write to the folder");
+    expect(burnPass.revealRequests).toEqual([]);
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('an opened secret that cannot be written into a .env file is kept in a private file and never printed', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: UNQUOTABLE_SECRET });
+    const envFile = join(workDirectory, '.env');
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output, '--save-to', envFile, '--as', 'DB_PASSWORD'], {
+        env,
+    });
+    const [unsaved] = await readUnsavedFiles();
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toBe(`Couldn't save the secret to ${envFile}, so it's saved in ${unsaved.path} instead.`);
+    expect(revealed.notices).not.toContain(UNQUOTABLE_SECRET);
+    expect(revealed.output).toBe('');
+    expect(unsaved).toMatchObject({ text: UNQUOTABLE_SECRET, mode: 0o600 });
+    expect(await stat(envFile).catch(() => null)).toBeNull();
+});
+
+test('an opened secret that cannot be copied to the clipboard is kept in a private file and never printed', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output], { env, clipboardFails: true });
+    const [unsaved] = await readUnsavedFiles();
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toBe(
+        `Couldn't copy the secret to your clipboard, so it's saved in ${unsaved.path} instead.`,
+    );
+    expect(revealed.output).toBe('');
+    expect(unsaved).toMatchObject({ text: 'staging-db-password', mode: 0o600 });
+});
+
+test('a .env file that cannot be read is left as it is and the secret is kept in a private file', async () => {
+    const envFile = join(workDirectory, '.env');
+    await writeFile(envFile, 'KEEP=this\n');
+    await chmod(envFile, 0o200);
+
+    await expect(
+        saveToFileDestination(
+            'staging-db-password',
+            { kind: 'envFile', path: envFile, key: 'DB_PASSWORD' },
+            createUnsavedTexts(join(workDirectory, 'config', 'burnpass')),
+        ),
+    ).rejects.toThrow("Couldn't save the secret to");
+    await chmod(envFile, 0o600);
+
+    expect(await readFile(envFile, 'utf8')).toBe('KEEP=this\n');
+    expect((await readUnsavedFiles()).map(({ text }) => text)).toEqual(['staging-db-password']);
+});
+
+test('a key written into a .env file that is a link goes into the file it points to and leaves no temporary file', async () => {
+    const realEnvFile = join(workDirectory, 'real.env');
+    const linkedEnvFile = join(workDirectory, '.env');
+    await writeFile(realEnvFile, 'APP_NAME=shop\n');
+    await symlink(realEnvFile, linkedEnvFile);
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const revealed = await runBurnPassInTest(
+        ['reveal', shared.output, '--save-to', linkedEnvFile, '--as', 'DB_PASSWORD'],
+        {
+            env,
+        },
+    );
+
+    expect(revealed.exitCode).toBe(0);
+    expect(await readlink(linkedEnvFile)).toBe(realEnvFile);
+    expect(await readFile(realEnvFile, 'utf8')).toBe('APP_NAME=shop\nDB_PASSWORD=staging-db-password\n');
+    expect((await readdir(workDirectory)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+});
+
+test('an opened secret is still copied when the saved links cannot be updated', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+    const configFolder = join(workDirectory, 'config', 'burnpass');
+    await chmod(join(configFolder, 'links.json'), 0o400);
+    await chmod(configFolder, 0o500);
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output], { env });
+    await chmod(configFolder, 0o700);
+
+    expect(revealed.exitCode).toBe(0);
+    expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
 });

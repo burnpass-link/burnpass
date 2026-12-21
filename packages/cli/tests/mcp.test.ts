@@ -1,12 +1,13 @@
 import { decrypt, deriveSecretKey, encryptReply, readRequestLink, readShareLink } from '@burnpass/crypto';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
 import { createBurnPassConnection } from '../src/cli.ts';
+import { UNSAVED_TEXT_PREFIX } from '../src/unsavedTexts.ts';
 import { createAllowedFolders } from '../src/mcp/allowedFolders.ts';
 import { createBurnPassMcpServer } from '../src/mcp/server.ts';
 import { startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
@@ -161,4 +162,47 @@ test('a secret request is cancelled by its id', async () => {
 
 test('the home folder is refused as a project folder', async () => {
     await expect(createAllowedFolders([homedir()])).rejects.toThrow('too broad');
+});
+
+test('a reply that cannot be written into a .env file is kept in a private file and stays out of the conversation', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), `it's "a" \`b\``);
+
+    const saved = await callTool('save_reply_to_file', {
+        secret_request_id: secretRequestId,
+        path: '.env',
+        key: 'STRIPE_API_KEY',
+    });
+    const unsavedDirectory = join(workDirectory, 'config', 'burnpass');
+    const [unsavedName] = (await readdir(unsavedDirectory)).filter((name) => name.startsWith(UNSAVED_TEXT_PREFIX));
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).toBe(
+        `Couldn't save the secret to ${join(await realpath(projectFolder), '.env')}, so it's saved in ${join(unsavedDirectory, unsavedName)} instead.`,
+    );
+    expect(await readFile(join(unsavedDirectory, unsavedName), 'utf8')).toBe(`it's "a" \`b\``);
+});
+
+test('a reply is not opened when the folder to save it in does not exist', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'missing/key.txt' });
+
+    expect(saved.isError).toBe(true);
+    expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
+});
+
+test('a reply is still saved when the saved links cannot be updated', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+    const configFolder = join(workDirectory, 'config', 'burnpass');
+    await chmod(join(configFolder, 'links.json'), 0o400);
+    await chmod(configFolder, 0o500);
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'stripe.txt' });
+    await chmod(configFolder, 0o700);
+
+    expect(saved).toEqual({ text: 'Saved it to stripe.txt.', isError: false });
+    expect(await readFile(join(projectFolder, 'stripe.txt'), 'utf8')).toBe('sk_live_51Hx');
 });
