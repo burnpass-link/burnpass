@@ -23,6 +23,25 @@ test('a secret encrypted with a passphrase opens with the same link key and pass
     await expect(decrypt(encrypted, reopened.encryptionKey)).resolves.toBe('staging-db-password');
 });
 
+test('the key check is the same for the same link key and does not depend on the passphrase', async () => {
+    const linkKey = createLinkKey();
+
+    const withoutPassphrase = await deriveSecretKey(linkKey, '');
+    const withPassphrase = await deriveSecretKey(linkKey, 'river-otter');
+
+    expect(withoutPassphrase.keyCheck).toBe(withPassphrase.keyCheck);
+    expect(withoutPassphrase.keyCheck).not.toBe((await deriveSecretKey(createLinkKey(), '')).keyCheck);
+});
+
+test('the key check does not contain the link key', async () => {
+    const linkKey = createLinkKey();
+
+    const { keyCheck } = await deriveSecretKey(linkKey, '');
+
+    expect(keyCheck).not.toBe(linkKey);
+    expect(keyCheck).not.toContain(linkKey);
+});
+
 test('a label encrypted with a label key opens with the same label key', async () => {
     const labelKey = createLabelKey();
 

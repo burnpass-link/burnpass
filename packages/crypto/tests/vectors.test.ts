@@ -6,10 +6,11 @@ import vectors from './vectors.json' with { type: 'json' };
 describe('secrets made on burnpass.link', () => {
     test.each([vectors.secretWithoutPassphrase, vectors.secretWithPassphrase])(
         'open with the link key and passphrase ($plaintext)',
-        async ({ linkKey, passphrase, passphraseProof, plaintext, encrypted }) => {
+        async ({ linkKey, passphrase, passphraseProof, keyCheck, plaintext, encrypted }) => {
             const secretKey = await deriveSecretKey(linkKey, passphrase);
 
             expect(secretKey.passphraseProof).toBe(passphraseProof);
+            expect(secretKey.keyCheck).toBe(keyCheck);
             await expect(decrypt(encrypted, secretKey.encryptionKey)).resolves.toBe(plaintext);
         },
     );

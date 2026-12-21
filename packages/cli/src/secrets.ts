@@ -31,10 +31,11 @@ export const shareSecret = async (
     { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<SharedSecret> => {
     const linkKey = createLinkKey();
-    const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
+    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, passphrase);
     const stored = await burnPass.storeSecret({
         encryptedSecret: await encrypt(secret, encryptionKey),
         passphraseProof,
+        keyCheck,
         expiresIn,
     });
 
@@ -53,8 +54,10 @@ export const revealSecret = async (
     await ensureDestinationIsReady(destination, terminal);
 
     const passphrase = found.isPassphraseProtected ? await readPassphraseToReveal(passphraseSource, terminal) : '';
-    const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
-    const encryptedSecret = await burnPass.revealSecret(secretId, passphraseProof).catch(rethrowAsRevealFailure);
+    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, passphrase);
+    const encryptedSecret = await burnPass
+        .revealSecret(secretId, { passphraseProof, keyCheck })
+        .catch(rethrowAsRevealFailure);
     const secret = await decrypt(encryptedSecret, encryptionKey).catch(() => {
         throw new CommandError(
             "The link key doesn't open this secret, and the secret is now gone. Ask for a new link.",

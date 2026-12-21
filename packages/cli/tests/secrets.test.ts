@@ -1,4 +1,4 @@
-import { decrypt, deriveSecretKey, readShareLink } from '@burnpass/crypto';
+import { createLinkKey, decrypt, deriveSecretKey, readShareLink, shareLinkUrl } from '@burnpass/crypto';
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +72,14 @@ test('a passphrase from the environment protects the secret and its proof is sen
     expect(stored.passphrase_proof).toBe(passphraseProof);
     expect(stored.expires_in).toBe('1h');
     await expect(openSharedSecret(run.output)).rejects.toThrow();
+});
+
+test('the key check derived from the link key is sent with the secret', async () => {
+    const run = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+    const { stored } = await openSharedSecret(run.output);
+    const { linkKey } = readShareLink(run.output)!;
+
+    expect(stored.key_check).toBe((await deriveSecretKey(linkKey, '')).keyCheck);
 });
 
 test('an empty secret is not shared', async () => {
@@ -153,6 +161,18 @@ test('a wrong passphrase leaves the secret for another try', async () => {
 
     expect(revealed.exitCode).toBe(1);
     expect(revealed.notices).toBe('That passphrase is incorrect.');
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('a share link with a changed link key is refused and the secret stays', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+    const { secretId } = readShareLink(shared.output)!;
+    const changedLink = shareLinkUrl(burnPass.origin, { secretId, linkKey: createLinkKey() });
+
+    const revealed = await runBurnPassInTest(['reveal', changedLink], { env });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toBe('This link looks changed or incomplete. Ask for the full link again.');
     expect(burnPass.secrets.size).toBe(1);
 });
 

@@ -3,9 +3,12 @@ import { importAesKey } from './encryptedText.ts';
 
 export const PBKDF2_ITERATIONS = 210_000;
 
+const KEY_CHECK_PURPOSE = 'burnpass key check';
+
 export interface SecretKey {
     encryptionKey: CryptoKey;
     passphraseProof: string;
+    keyCheck: string;
 }
 
 export const createLinkKey = (): string => {
@@ -14,9 +17,10 @@ export const createLinkKey = (): string => {
 
 export const deriveSecretKey = async (linkKey: string, passphrase: string): Promise<SecretKey> => {
     const linkKeyBytes = fromBase64Url(linkKey);
+    const keyCheck = await deriveKeyCheck(linkKeyBytes);
 
     if (passphrase === '') {
-        return { encryptionKey: await importAesKey(linkKeyBytes), passphraseProof: '' };
+        return { encryptionKey: await importAesKey(linkKeyBytes), passphraseProof: '', keyCheck };
     }
 
     const passphraseBytes = await stretchPassphrase(passphrase, linkKeyBytes);
@@ -26,7 +30,17 @@ export const deriveSecretKey = async (linkKey: string, passphrase: string): Prom
     return {
         encryptionKey: await importAesKey(await sha256(concatBytes(linkKeyBytes, encryptionHalf))),
         passphraseProof: toBase64Url(proofHalf),
+        keyCheck,
     };
+};
+
+const deriveKeyCheck = async (linkKeyBytes: Uint8Array<ArrayBuffer>): Promise<string> => {
+    const hmacKey = await crypto.subtle.importKey('raw', linkKeyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, [
+        'sign',
+    ]);
+    const signature = await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(KEY_CHECK_PURPOSE));
+
+    return toBase64Url(new Uint8Array(signature));
 };
 
 const stretchPassphrase = async (

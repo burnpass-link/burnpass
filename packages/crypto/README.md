@@ -18,7 +18,7 @@ const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, 'optio
 const encrypted = await encrypt('staging-db-password', encryptionKey);
 ```
 
-Send `encrypted` (and `passphraseProof` when there is a passphrase) to the BurnPass API. It answers with the secret id, and `shareLinkUrl(BURNPASS_ORIGIN, { secretId, linkKey })` gives you the share link. The link key never goes to the server.
+Send `encrypted`, `keyCheck` and, when there is a passphrase, `passphraseProof` to the BurnPass API. It answers with the secret id, and `shareLinkUrl(BURNPASS_ORIGIN, { secretId, linkKey })` gives you the share link. The link key never goes to the server.
 
 ## Open a secret
 
@@ -30,7 +30,7 @@ const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passph
 const plaintext = await decrypt(encrypted, encryptionKey);
 ```
 
-The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
+Send `keyCheck` too. The server checks it first, so a link that was changed on the way is refused without deleting the secret. The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
 
 ## Ask for a secret
 

@@ -6,6 +6,7 @@ export interface StoredFakeSecret {
     ciphertext: string;
     iv: string;
     passphrase_proof: string;
+    key_check?: string;
     expires_in: string;
     manageToken: string;
 }
@@ -62,6 +63,11 @@ export const startFakeBurnPass = async () => {
         if (request.method === 'POST' && resource === 'secrets' && action === 'reveal') {
             const secret = secrets.get(id);
             if (!secret) return respond(response, 410, { message: "We couldn't find a secret for this link." });
+            if (secret.key_check !== undefined && secret.key_check !== body.key_check) {
+                return respond(response, 422, {
+                    errors: { key_check: ['This link looks changed or incomplete. Ask for the full link again.'] },
+                });
+            }
             if (secret.passphrase_proof !== '' && secret.passphrase_proof !== body.passphrase_proof) {
                 return respond(response, 422, { errors: { passphrase: ['That passphrase is incorrect.'] } });
             }
