@@ -31,6 +31,7 @@ const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | unde
 export const startFakeBurnPass = async () => {
     const secrets = new Map<string, StoredFakeSecret>();
     const secretRequests = new Map<string, StoredFakeSecretRequest>();
+    const revealRequests: string[] = [];
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
 
     const respond = (response: ServerResponse, status: number, body?: object) => {
@@ -69,6 +70,7 @@ export const startFakeBurnPass = async () => {
             });
         }
         if (request.method === 'POST' && resource === 'secrets' && action === 'reveal') {
+            revealRequests.push(id);
             const secret = secrets.get(id);
             if (!secret) return respond(response, 410, { message: "We couldn't find a secret for this link." });
             if (isKeyCheckRefused(secret, body.key_check)) {
@@ -117,6 +119,7 @@ export const startFakeBurnPass = async () => {
         origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
         secrets,
         secretRequests,
+        revealRequests,
         stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
     };
 };

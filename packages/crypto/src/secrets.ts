@@ -3,6 +3,7 @@ import { importAesKey } from './encryptedText.ts';
 
 export const PBKDF2_ITERATIONS = 210_000;
 
+const LINK_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const KEY_CHECK_PURPOSE = new TextEncoder().encode('burnpass key check');
 
 export interface SecretKey {
@@ -11,11 +12,19 @@ export interface SecretKey {
     keyCheck: string;
 }
 
+export class InvalidLinkKeyError extends Error {
+    constructor() {
+        super('A link key is 43 characters of letters, digits, - and _.');
+    }
+}
+
 export const createLinkKey = (): string => {
     return createRandomKey();
 };
 
 export const deriveSecretKey = async (linkKey: string, passphrase: string): Promise<SecretKey> => {
+    if (!LINK_KEY_PATTERN.test(linkKey)) throw new InvalidLinkKeyError();
+
     const linkKeyBytes = fromBase64Url(linkKey);
     const keyCheck = await deriveKeyCheck(linkKeyBytes);
 

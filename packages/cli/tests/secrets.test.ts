@@ -231,50 +231,68 @@ test('--save-to and --print cannot be used together', async () => {
     expect(burnPass.secrets.size).toBe(1);
 });
 
-const CUT_OFF_LINK_KEY_LENGTHS = [10, 41, 42];
+const storeSecretWithoutKeyCheck = async (secretId: string, plaintext: string, linkKey: string, passphrase = '') => {
+    const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
+    const encrypted = await encrypt(plaintext, encryptionKey);
+    burnPass.secrets.set(secretId, {
+        ...encrypted,
+        passphrase_proof: passphraseProof,
+        expires_in: '1d',
+        manageToken: 'token',
+    });
+};
 
-test('a cut-off link key is refused each time and the full link still reveals the secret', async () => {
+const damagedLinkKeys = (linkKey: string) => [linkKey.slice(0, 22), linkKey.slice(0, 32), `${linkKey}a`];
+
+test.each([
+    { passphrase: '', passphraseArguments: [] },
+    { passphrase: 'correct horse', passphraseArguments: ['--passphrase-env', 'REVEAL_PASSPHRASE'] },
+])(
+    'a link key of the wrong length is refused before any reveal request (passphrase: "$passphrase")',
+    async ({ passphrase, passphraseArguments }) => {
+        const linkKey = createLinkKey();
+        await storeSecretWithoutKeyCheck('olderone', 'staging-db-password', linkKey, passphrase);
+        const revealWith = (key: string) =>
+            runBurnPassInTest(
+                [
+                    'reveal',
+                    shareLinkUrl(burnPass.origin, { secretId: 'olderone', linkKey: key }),
+                    ...passphraseArguments,
+                ],
+                { env: { ...env, REVEAL_PASSPHRASE: passphrase } },
+            );
+
+        for (const damagedLinkKey of damagedLinkKeys(linkKey)) {
+            const refused = await revealWith(damagedLinkKey);
+
+            expect(refused.exitCode).toBe(1);
+            expect(refused.notices).toBe(CHANGED_LINK_MESSAGE);
+        }
+
+        expect(burnPass.revealRequests).toEqual([]);
+        expect(burnPass.secrets.size).toBe(1);
+
+        const revealed = await revealWith(linkKey);
+
+        expect(revealed.exitCode).toBe(0);
+        expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
+    },
+);
+
+test('a shared secret is destroyed with a link whose link key is cut off', async () => {
     const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
     const { secretId, linkKey } = readShareLink(shared.output)!;
+    const cutOffLink = shareLinkUrl(burnPass.origin, { secretId, linkKey: linkKey.slice(0, 22) });
 
-    for (const keptCharacters of CUT_OFF_LINK_KEY_LENGTHS) {
-        const cutOffLink = shareLinkUrl(burnPass.origin, { secretId, linkKey: linkKey.slice(0, keptCharacters) });
-        const refused = await runBurnPassInTest(['reveal', cutOffLink], { env });
+    const destroyed = await runBurnPassInTest(['destroy', cutOffLink], { env });
 
-        expect(refused.exitCode).toBe(1);
-        expect(refused.notices).toBe(CHANGED_LINK_MESSAGE);
-        expect(burnPass.secrets.size).toBe(1);
-    }
-
-    const revealed = await runBurnPassInTest(['reveal', shared.output], { env });
-
-    expect(revealed.exitCode).toBe(0);
-    expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
-});
-
-test('a cut-off link key on a secret with a passphrase is refused by the server and the secret stays', async () => {
-    const shared = await runBurnPassInTest(['share', '--passphrase-env', 'SHARE_PASSPHRASE'], {
-        env: { ...env, SHARE_PASSPHRASE: 'correct horse' },
-        stdin: 'staging-db-password',
-    });
-    const { secretId, linkKey } = readShareLink(shared.output)!;
-    const cutOffLink = shareLinkUrl(burnPass.origin, { secretId, linkKey: linkKey.slice(0, 42) });
-
-    const refused = await runBurnPassInTest(['reveal', cutOffLink, '--passphrase-env', 'REVEAL_PASSPHRASE'], {
-        env: { ...env, REVEAL_PASSPHRASE: 'correct horse' },
-    });
-
-    expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toBe(CHANGED_LINK_MESSAGE);
-    expect(burnPass.secrets.size).toBe(1);
+    expect(destroyed.exitCode).toBe(0);
+    expect(burnPass.secrets.size).toBe(0);
 });
 
 test('a secret stored without a key check is revealed with the right link', async () => {
     const linkKey = createLinkKey();
-    const { encryptionKey } = await deriveSecretKey(linkKey, '');
-    const encrypted = await encrypt('staging-db-password', encryptionKey);
-    burnPass.secrets.set('olderone', { ...encrypted, passphrase_proof: '', expires_in: '1d', manageToken: 'token' });
-
+    await storeSecretWithoutKeyCheck('olderone', 'staging-db-password', linkKey);
     const olderLink = shareLinkUrl(burnPass.origin, { secretId: 'olderone', linkKey });
 
     const revealed = await runBurnPassInTest(['reveal', olderLink], { env });

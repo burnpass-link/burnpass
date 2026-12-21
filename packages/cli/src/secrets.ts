@@ -3,6 +3,7 @@ import {
     decrypt,
     deriveSecretKey,
     encrypt,
+    InvalidLinkKeyError,
     readShareLink,
     shareLinkUrl,
     type ShareLink,
@@ -16,8 +17,6 @@ import { readPassphraseToReveal, type PassphraseToRevealSource } from './secretI
 
 export const CHANGED_LINK_MESSAGE =
     'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.';
-
-const UNUSABLE_LINK_KEY_ERROR_NAMES = ['DataError', 'InvalidCharacterError'];
 
 export interface NewSharedSecret {
     secret: string;
@@ -94,12 +93,9 @@ export const destroySecret = async (
     await savedLinks.secrets.forget(secretId);
 };
 
-const isUnusableLinkKeyError = (error: unknown): boolean =>
-    error instanceof DOMException && UNUSABLE_LINK_KEY_ERROR_NAMES.includes(error.name);
-
 const deriveSecretKeyOrRefuseLink = (linkKey: string, passphrase: string) =>
     deriveSecretKey(linkKey, passphrase).catch((error: unknown) => {
-        throw isUnusableLinkKeyError(error) ? new CommandError(CHANGED_LINK_MESSAGE) : error;
+        throw error instanceof InvalidLinkKeyError ? new CommandError(CHANGED_LINK_MESSAGE) : error;
     });
 
 const rethrowAsRevealFailure = (error: unknown): never => {
