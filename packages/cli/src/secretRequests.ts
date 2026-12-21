@@ -63,7 +63,7 @@ export const revealReply = async (
     destination: RevealDestination,
     cli: Cli,
 ): Promise<void> => {
-    const replyLink = await findReplyLink(replyLinkOrRequestId, cli.savedLinks);
+    const replyLink = await findReplyLink(replyLinkOrRequestId, cli.savedLinks, NOT_A_SHARE_OR_REPLY_LINK_MESSAGE);
     await ensureDestinationIsReady(destination, cli.terminal);
 
     await saveRevealedText(await revealAndForgetReply(replyLink, cli), destination, cli.terminal);
@@ -74,7 +74,7 @@ export const saveReplyToFile = async (
     destination: FileDestination,
     connection: BurnPassConnection,
 ): Promise<void> => {
-    const replyLink = await findReplyLink(replyLinkOrRequestId, connection.savedLinks);
+    const replyLink = await findReplyLink(replyLinkOrRequestId, connection.savedLinks, NOT_A_REPLY_LINK_MESSAGE);
     await ensureFileDestinationIsReady(destination);
 
     await saveToFileDestination(await revealAndForgetReply(replyLink, connection), destination);
@@ -84,7 +84,7 @@ export const cancelSecretRequest = async (
     replyLinkOrRequestId: string,
     { burnPass, savedLinks }: BurnPassConnection,
 ): Promise<void> => {
-    const { secretRequestId, keys } = await findReplyLink(replyLinkOrRequestId, savedLinks);
+    const { secretRequestId, keys } = await findReplyLink(replyLinkOrRequestId, savedLinks, NOT_A_REPLY_LINK_MESSAGE);
 
     await burnPass.cancelSecretRequest(secretRequestId, keys.manageToken).catch((error: unknown) => {
         throw error instanceof ApiRequestError && error.isGone
@@ -107,7 +107,15 @@ const revealAndForgetReply = async (
     return reply;
 };
 
-const findReplyLink = async (replyLinkOrRequestId: string, savedLinks: SavedLinks): Promise<ReplyLink> => {
+const NOT_A_REPLY_LINK_MESSAGE = "That isn't a BurnPass reply link.";
+const NOT_A_SHARE_OR_REPLY_LINK_MESSAGE =
+    "That isn't a BurnPass share link or reply link. Copy the whole link again and try once more.";
+
+const findReplyLink = async (
+    replyLinkOrRequestId: string,
+    savedLinks: SavedLinks,
+    notAReplyLinkMessage: string,
+): Promise<ReplyLink> => {
     const replyLinkAddress = URL.canParse(replyLinkOrRequestId)
         ? replyLinkOrRequestId
         : (await savedLinks.secretRequests.find(replyLinkOrRequestId))?.replyLink;
@@ -117,7 +125,9 @@ const findReplyLink = async (replyLinkOrRequestId: string, savedLinks: SavedLink
     }
 
     const replyLink = readReplyLink(replyLinkAddress);
-    if (!replyLink) throw new CommandError("That isn't a BurnPass reply link.");
+    if (!replyLink) {
+        throw new CommandError(notAReplyLinkMessage);
+    }
 
     return replyLink;
 };

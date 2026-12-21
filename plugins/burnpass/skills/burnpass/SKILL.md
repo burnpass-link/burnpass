@@ -66,7 +66,7 @@ burnpass reveal "https://burnpass.link/s/abc123#key" --save-to ./secret.txt
 - Where there's no clipboard, such as over SSH, it stops before revealing and asks for `--save-to` or `--print`. Use `--save-to`.
 - If the secret has a passphrase, the CLI needs `--passphrase-env NAME`. Ask the user to set it before starting the session, or to run the reveal in their own terminal. Wrong passphrases count down to the secret being destroyed.
 
-If the user pasted the link with extra text stuck on the end, strip it before revealing. A wrong link key fails to decrypt, and the secret is gone anyway.
+If the user pasted the link with extra text stuck on the end, strip it before revealing. A link that is cut short is refused and the secret stays. A full-length link with a wrong key is refused only for secrets shared with this version or newer; an older secret is deleted.
 
 ## Ask someone for a secret
 
@@ -90,7 +90,8 @@ To withdraw a request nobody has answered: `burnpass cancel <request id>`.
 
 ## When something fails
 
-- "That secret is gone": it was revealed, destroyed or it expired. The user needs a new link.
+- "That secret is gone": it was opened or destroyed, or it has expired. The user should ask the sender for a new link, and if they never opened this one, ask the sender to change the password too.
+- "This link looks changed or incomplete": the secret is still safe. The user should ask the sender for the full link.
 - "There's no reply yet": the other person hasn't answered the request.
-- "The link key doesn't open this secret": the link was cut short or changed. The secret is now gone; ask for a new link.
+- "This link couldn't open the secret, and the secret is now deleted": the user should ask the sender for a new link.
 - A file "already exists": pick a new path, or use `--as NAME` to add to a `.env` file.

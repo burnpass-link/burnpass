@@ -138,7 +138,9 @@ test('a share link is revealed into a .env file once', async () => {
     expect(revealed.output).toBe('');
     expect(await readFile(envFile, 'utf8')).toBe("DB_PASSWORD='river otter 42'\n");
     expect(revealedAgain.exitCode).toBe(1);
-    expect(revealedAgain.notices).toBe('That secret is gone. It was revealed, destroyed or it expired.');
+    expect(revealedAgain.notices).toBe(
+        'That secret is gone. It was opened or destroyed, or it has expired. Ask the sender for a new link. If you never opened this one, ask them to change the password too.',
+    );
 });
 
 test('a share link with a passphrase is revealed with the passphrase from the environment', async () => {
@@ -338,4 +340,13 @@ test('a secret stored without a key check is revealed with the right link', asyn
     expect(revealed.exitCode).toBe(0);
     expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
     expect(burnPass.secrets.size).toBe(0);
+});
+
+test('a web address that is neither a share link nor a reply link is not revealed', async () => {
+    const revealed = await runBurnPassInTest(['reveal', 'https://example.com/somewhere#abc'], { env });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toBe(
+        "That isn't a BurnPass share link or reply link. Copy the whole link again and try once more.",
+    );
 });
