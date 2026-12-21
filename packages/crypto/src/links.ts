@@ -41,7 +41,7 @@ export const readShareLink = (url: string): ShareLink | null => {
     const secretId = SHARE_LINK_PATH_PATTERN.exec(pathname)?.[1];
     const linkKey = hash.slice(1);
 
-    return secretId && BASE64URL_PATTERN.test(linkKey) ? { secretId, linkKey } : null;
+    return secretId ? { secretId, linkKey } : null;
 };
 
 export const requestLinkUrl = (
