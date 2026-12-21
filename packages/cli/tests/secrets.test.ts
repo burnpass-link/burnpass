@@ -279,6 +279,44 @@ test.each([
     },
 );
 
+test.each([
+    ['a stray full stop at the end', (linkKey: string) => `${linkKey}.`],
+    ['a stray bracket at the end', (linkKey: string) => `${linkKey})`],
+    ['no key after the #', () => ''],
+])('a share link with %s is refused before any reveal request and the secret stays', async (_, damageLinkKey) => {
+    const linkKey = createLinkKey();
+    await storeSecretWithoutKeyCheck('olderone', 'staging-db-password', linkKey);
+    const damagedLink = shareLinkUrl(burnPass.origin, { secretId: 'olderone', linkKey: damageLinkKey(linkKey) });
+
+    const refused = await runBurnPassInTest(['reveal', damagedLink], { env });
+
+    expect(refused.exitCode).toBe(1);
+    expect(refused.notices).toBe(CHANGED_LINK_MESSAGE);
+    expect(burnPass.revealRequests).toEqual([]);
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('a share link with no key and no # is refused before any reveal request', async () => {
+    const linkKey = createLinkKey();
+    await storeSecretWithoutKeyCheck('olderone', 'staging-db-password', linkKey);
+
+    const refused = await runBurnPassInTest(['reveal', `${burnPass.origin}/s/olderone`], { env });
+
+    expect(refused.exitCode).toBe(1);
+    expect(refused.notices).toBe(CHANGED_LINK_MESSAGE);
+    expect(burnPass.revealRequests).toEqual([]);
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('a shared secret is destroyed with a link that has a stray character in its key', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const destroyed = await runBurnPassInTest(['destroy', `${shared.output}.`], { env });
+
+    expect(destroyed.exitCode).toBe(0);
+    expect(burnPass.secrets.size).toBe(0);
+});
+
 test('a shared secret is destroyed with a link whose link key is cut off', async () => {
     const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
     const { secretId, linkKey } = readShareLink(shared.output)!;
