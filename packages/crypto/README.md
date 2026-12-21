@@ -40,6 +40,8 @@ const plaintext = await decrypt(await response.json(), encryptionKey);
 
 The server checks `key_check` first, so a link that was changed on the way is refused without deleting the secret. The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
 
+A link key is always 43 characters of letters, digits, `-` and `_`. `deriveSecretKey` throws `InvalidLinkKeyError` for anything else, such as a link cut short or with a character added, before it works out a key. Catch that error and ask for the full link again: a shorter key can still look like a valid key size, so nothing should be sent to the server with it.
+
 ## Ask for a secret
 
 ```ts
