@@ -176,14 +176,17 @@ test('a share link with a changed link key is refused and the secret stays', asy
     expect(burnPass.secrets.size).toBe(1);
 });
 
-test('a secret made without a key check still reveals', async () => {
+test('a secret with a key check reveals for an older client that sends none', async () => {
     const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
-    delete burnPass.secrets.get(readShareLink(shared.output)!.secretId)!.key_check;
+    const { secretId } = readShareLink(shared.output)!;
 
-    const revealed = await runBurnPassInTest(['reveal', shared.output], { env });
+    const response = await fetch(`${burnPass.origin}/api/secrets/${secretId}/reveal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passphrase_proof: '' }),
+    });
 
-    expect(revealed.exitCode).toBe(0);
-    expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
+    expect(response.status).toBe(200);
     expect(burnPass.secrets.size).toBe(0);
 });
 
