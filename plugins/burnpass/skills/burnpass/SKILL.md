@@ -66,7 +66,7 @@ burnpass reveal "https://burnpass.link/s/abc123#key" --save-to ./secret.txt
 - Where there's no clipboard, such as over SSH, it stops before revealing and asks for `--save-to` or `--print`. Use `--save-to`.
 - If the secret has a passphrase, the CLI needs `--passphrase-env NAME`. Ask the user to set it before starting the session, or to run the reveal in their own terminal. Wrong passphrases count down to the secret being destroyed.
 
-If the user pasted the link with extra text stuck on the end, strip it before revealing. A link that is cut short is refused and the secret stays. A full-length link with a wrong key is refused only for secrets shared with this version or newer; an older secret is deleted.
+If the user pasted the link with extra text stuck on the end, strip it before revealing. Never guess or repair the part after the `#`. A link that is cut short is refused and the secret stays, but not every secret can be checked this way, so a full-length link with a wrong key can still delete it.
 
 ## Ask someone for a secret
 
