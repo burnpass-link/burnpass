@@ -59,7 +59,7 @@ export const revealSecret = async (
     await ensureDestinationIsReady(destination, terminal);
 
     const passphrase = found.isPassphraseProtected ? await readPassphraseToReveal(passphraseSource, terminal) : '';
-    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKeyFromLink(linkKey, passphrase);
+    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKeyOrRefuseLink(linkKey, passphrase);
     const encryptedSecret = await burnPass
         .revealSecret(secretId, { passphraseProof, keyCheck })
         .catch(rethrowAsRevealFailure);
@@ -94,12 +94,12 @@ export const destroySecret = async (
     await savedLinks.secrets.forget(secretId);
 };
 
-const isUnusableLinkKey = (error: unknown): boolean =>
+const isUnusableLinkKeyError = (error: unknown): boolean =>
     error instanceof DOMException && UNUSABLE_LINK_KEY_ERROR_NAMES.includes(error.name);
 
-const deriveSecretKeyFromLink = (linkKey: string, passphrase: string) =>
+const deriveSecretKeyOrRefuseLink = (linkKey: string, passphrase: string) =>
     deriveSecretKey(linkKey, passphrase).catch((error: unknown) => {
-        throw isUnusableLinkKey(error) ? new CommandError(CHANGED_LINK_MESSAGE) : error;
+        throw isUnusableLinkKeyError(error) ? new CommandError(CHANGED_LINK_MESSAGE) : error;
     });
 
 const rethrowAsRevealFailure = (error: unknown): never => {
