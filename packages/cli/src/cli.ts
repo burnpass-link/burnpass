@@ -1,13 +1,15 @@
 import { BURNPASS_ORIGIN } from '@burnpass/crypto';
 
 import { ApiRequestError, createBurnPassClient, type BurnPassClient } from './burnPassClient.ts';
-import { createSavedLinks, savedLinksPath, type SavedLinks } from './savedLinks.ts';
+import { burnPassConfigFolder, createSavedLinks, savedLinksPath, type SavedLinks } from './savedLinks.ts';
 import type { Terminal } from './terminal.ts';
+import { createUnsavedTexts, type UnsavedTexts } from './unsavedTexts.ts';
 
 export interface BurnPassConnection {
     origin: string;
     burnPass: BurnPassClient;
     savedLinks: SavedLinks;
+    unsavedTexts: UnsavedTexts;
 }
 
 export interface Cli extends BurnPassConnection {
@@ -23,6 +25,7 @@ export const createBurnPassConnection = (env: NodeJS.ProcessEnv): BurnPassConnec
         origin,
         burnPass: createBurnPassClient(origin),
         savedLinks: createSavedLinks(savedLinksPath(env)),
+        unsavedTexts: createUnsavedTexts(burnPassConfigFolder(env)),
     };
 };
 

@@ -92,6 +92,7 @@ To withdraw a request nobody has answered: `burnpass cancel <request id>`.
 
 - "That secret is gone": it was opened or destroyed, or it has expired. The user should ask the sender for a new link, and if they never opened this one, ask the sender to change the password too.
 - "This link looks changed or incomplete": the secret is still safe. The user should ask the sender for the full link.
+- "so it's saved in FILE instead": the secret was opened but could not be saved or copied where asked, so the CLI kept it in a private file in the BurnPass config folder. Tell the user where the file is. Never read the file yourself, because the secret must not enter the conversation.
 - "There's no reply yet": the other person hasn't answered the request.
 - "This link couldn't open the secret, and the secret is now deleted": the user should ask the sender for a new link.
 - A file "already exists": pick a new path, or use `--as NAME` to add to a `.env` file.

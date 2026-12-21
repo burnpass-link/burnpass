@@ -21,10 +21,14 @@ interface SavedLinksFile {
 
 const EMPTY_SAVED_LINKS: SavedLinksFile = { secrets: {}, secretRequests: {} };
 
-export const savedLinksPath = (env: NodeJS.ProcessEnv): string => {
+export const burnPassConfigFolder = (env: NodeJS.ProcessEnv): string => {
     const configDirectory = env.XDG_CONFIG_HOME || join(homedir(), '.config');
 
-    return join(configDirectory, 'burnpass', 'links.json');
+    return join(configDirectory, 'burnpass');
+};
+
+export const savedLinksPath = (env: NodeJS.ProcessEnv): string => {
+    return join(burnPassConfigFolder(env), 'links.json');
 };
 
 export const createSavedLinks = (path: string) => {
