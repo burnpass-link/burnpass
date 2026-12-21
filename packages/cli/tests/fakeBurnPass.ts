@@ -22,10 +22,14 @@ export interface StoredFakeSecretRequest {
     reply: { ciphertext: string; iv: string; public_key: string } | null;
 }
 
+const haveBothKeyChecks = (...keyChecks: (string | undefined)[]): boolean => keyChecks.every(Boolean);
+
 const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | undefined): boolean => {
-    const storedKeyCheck = secret.key_check;
-    if (!storedKeyCheck || !sentKeyCheck) return false;
-    return storedKeyCheck !== sentKeyCheck;
+    if (!haveBothKeyChecks(secret.key_check, sentKeyCheck)) {
+        return false;
+    }
+
+    return secret.key_check !== sentKeyCheck;
 };
 
 export const startFakeBurnPass = async () => {
