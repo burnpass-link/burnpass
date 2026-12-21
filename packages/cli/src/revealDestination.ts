@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { access, constants, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, constants, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { parseEnv } from 'node:util';
 
@@ -30,10 +29,9 @@ export const ensureDestinationIsReady = async (destination: RevealDestination, t
 };
 
 export const ensureFileDestinationIsReady = async (destination: FileDestination): Promise<void> => {
-    await ensureFolderCanBeWritten(dirname(destination.path));
-
     switch (destination.kind) {
         case 'file':
+            await ensureFolderCanBeWritten(dirname(destination.path));
             return ensureNewFileCanBeCreated(destination.path);
         case 'envFile':
             return ensureEnvFileCanBeUpdated(destination.path);
@@ -158,7 +156,7 @@ const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
         throw new CommandError(`${path} is a folder, not a file, so nothing was opened. Pick a .env file path.`);
     }
     if (!(await doesPathExist(path))) {
-        return;
+        return ensureFolderCanBeWritten(dirname(path));
     }
 
     await access(path, constants.R_OK | constants.W_OK).catch(() => {
@@ -193,24 +191,14 @@ const saveToEnvFile = async (path: string, key: string, revealedText: string): P
         ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
         : [...lines, assignment];
 
-    await replaceFileContents(path, `${updatedLines.join('\n')}\n`);
+    await writeEnvFileContents(path, `${updatedLines.join('\n')}\n`, envFileContents);
 };
 
-const replaceFileContents = async (path: string, contents: string): Promise<void> => {
-    const realPath = await realpath(path).catch(() => path);
-    const mode = await stat(realPath).then(
-        (found) => found.mode & 0o777,
-        () => 0o600,
-    );
-    const temporaryPath = `${realPath}.${randomUUID().slice(0, 8)}.tmp`;
-
-    try {
-        await writeFile(temporaryPath, contents, { mode, flag: 'wx' });
-        await rename(temporaryPath, realPath);
-    } catch (error) {
-        await rm(temporaryPath, { force: true });
+const writeEnvFileContents = async (path: string, contents: string, previousContents: string): Promise<void> => {
+    await writeFile(path, contents, { mode: 0o600 }).catch(async (error: unknown) => {
+        await writeFile(path, previousContents).catch(() => undefined);
         throw error;
-    }
+    });
 };
 
 const formatEnvAssignment = (key: string, revealedText: string): string => {

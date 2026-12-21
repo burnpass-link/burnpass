@@ -463,7 +463,7 @@ test('a .env file that cannot be read is left as it is and the secret is kept in
     expect((await readUnsavedFiles()).map(({ text }) => text)).toEqual(['staging-db-password']);
 });
 
-test('a key written into a .env file that is a link goes into the file it points to and leaves no temporary file', async () => {
+test('a key written into a .env file that is a link goes into the file it points to', async () => {
     const realEnvFile = join(workDirectory, 'real.env');
     const linkedEnvFile = join(workDirectory, '.env');
     await writeFile(realEnvFile, 'APP_NAME=shop\n');
@@ -480,7 +480,41 @@ test('a key written into a .env file that is a link goes into the file it points
     expect(revealed.exitCode).toBe(0);
     expect(await readlink(linkedEnvFile)).toBe(realEnvFile);
     expect(await readFile(realEnvFile, 'utf8')).toBe('APP_NAME=shop\nDB_PASSWORD=staging-db-password\n');
-    expect((await readdir(workDirectory)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+});
+
+test('a key written into a .env file that is a link to a file that does not exist yet creates that file', async () => {
+    const realEnvFile = join(workDirectory, 'real.env');
+    const linkedEnvFile = join(workDirectory, '.env');
+    await symlink(realEnvFile, linkedEnvFile);
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const revealed = await runBurnPassInTest(
+        ['reveal', shared.output, '--save-to', linkedEnvFile, '--as', 'DB_PASSWORD'],
+        {
+            env,
+        },
+    );
+
+    expect(revealed.exitCode).toBe(0);
+    expect(await readlink(linkedEnvFile)).toBe(realEnvFile);
+    expect(await readFile(realEnvFile, 'utf8')).toBe('DB_PASSWORD=staging-db-password\n');
+});
+
+test('a key is written into a .env file that can be written to in a folder that cannot', async () => {
+    const lockedFolder = join(workDirectory, 'locked');
+    const envFile = join(lockedFolder, '.env');
+    await mkdir(lockedFolder);
+    await writeFile(envFile, 'APP_NAME=shop\n');
+    await chmod(lockedFolder, 0o500);
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output, '--save-to', envFile, '--as', 'DB_PASSWORD'], {
+        env,
+    });
+    await chmod(lockedFolder, 0o700);
+
+    expect(revealed.exitCode).toBe(0);
+    expect(await readFile(envFile, 'utf8')).toBe('APP_NAME=shop\nDB_PASSWORD=staging-db-password\n');
 });
 
 test('an opened secret is still copied when the saved links cannot be updated', async () => {
