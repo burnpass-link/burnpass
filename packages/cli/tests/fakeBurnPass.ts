@@ -20,6 +20,14 @@ export interface StoredFakeSecretRequest {
     reply: { ciphertext: string; iv: string; public_key: string } | null;
 }
 
+const CHANGED_LINK_MESSAGE =
+    'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.';
+
+const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | undefined): boolean => {
+    const canCheck = Boolean(secret.key_check) && Boolean(sentKeyCheck);
+    return canCheck && secret.key_check !== sentKeyCheck;
+};
+
 export const startFakeBurnPass = async () => {
     const secrets = new Map<string, StoredFakeSecret>();
     const secretRequests = new Map<string, StoredFakeSecretRequest>();
@@ -63,14 +71,8 @@ export const startFakeBurnPass = async () => {
         if (request.method === 'POST' && resource === 'secrets' && action === 'reveal') {
             const secret = secrets.get(id);
             if (!secret) return respond(response, 410, { message: "We couldn't find a secret for this link." });
-            if (secret.key_check && body.key_check && secret.key_check !== body.key_check) {
-                return respond(response, 422, {
-                    errors: {
-                        key_check: [
-                            'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.',
-                        ],
-                    },
-                });
+            if (isKeyCheckRefused(secret, body.key_check)) {
+                return respond(response, 422, { errors: { key_check: [CHANGED_LINK_MESSAGE] } });
             }
             if (secret.passphrase_proof !== '' && secret.passphrase_proof !== body.passphrase_proof) {
                 return respond(response, 422, { errors: { passphrase: ['That passphrase is incorrect.'] } });
