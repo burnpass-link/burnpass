@@ -20,7 +20,7 @@ export interface StoredFakeSecretRequest {
     reply: { ciphertext: string; iv: string; public_key: string } | null;
 }
 
-export const CHANGED_LINK_MESSAGE =
+const CHANGED_LINK_MESSAGE =
     'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.';
 
 const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | undefined): boolean => {
