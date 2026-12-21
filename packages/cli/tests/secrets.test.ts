@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
-import { startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
+import { CHANGED_LINK_MESSAGE, startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
 import { runBurnPassInTest } from './runBurnPassInTest.ts';
 
 let burnPass: FakeBurnPass;
@@ -172,9 +172,7 @@ test('a share link with a changed link key is refused and the secret stays', asy
     const revealed = await runBurnPassInTest(['reveal', changedLink], { env });
 
     expect(revealed.exitCode).toBe(1);
-    expect(revealed.notices).toBe(
-        'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.',
-    );
+    expect(revealed.notices).toBe(CHANGED_LINK_MESSAGE);
     expect(burnPass.secrets.size).toBe(1);
 });
 

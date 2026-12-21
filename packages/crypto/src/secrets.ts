@@ -3,7 +3,7 @@ import { importAesKey } from './encryptedText.ts';
 
 export const PBKDF2_ITERATIONS = 210_000;
 
-const KEY_CHECK_PURPOSE = 'burnpass key check';
+const KEY_CHECK_PURPOSE = new TextEncoder().encode('burnpass key check');
 
 export interface SecretKey {
     encryptionKey: CryptoKey;
@@ -38,7 +38,7 @@ const deriveKeyCheck = async (linkKeyBytes: Uint8Array<ArrayBuffer>): Promise<st
     const hmacKey = await crypto.subtle.importKey('raw', linkKeyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, [
         'sign',
     ]);
-    const signature = await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(KEY_CHECK_PURPOSE));
+    const signature = await crypto.subtle.sign('HMAC', hmacKey, KEY_CHECK_PURPOSE);
 
     return toBase64Url(new Uint8Array(signature));
 };

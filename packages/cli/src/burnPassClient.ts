@@ -1,4 +1,4 @@
-import type { EncryptedReply, EncryptedText } from '@burnpass/crypto';
+import type { EncryptedReply, EncryptedText, SecretKey } from '@burnpass/crypto';
 
 import packageJson from '../package.json' with { type: 'json' };
 import type { ExpiryOption } from './expiry.ts';
@@ -20,16 +20,11 @@ export interface StoredSecretRequest {
     expiresAt: string;
 }
 
-export interface NewSecret {
-    encryptedSecret: EncryptedText;
-    passphraseProof: string;
-    keyCheck: string;
-    expiresIn: ExpiryOption;
-}
+export type SecretProof = Pick<SecretKey, 'passphraseProof' | 'keyCheck'>;
 
-export interface SecretProof {
-    passphraseProof: string;
-    keyCheck: string;
+export interface NewSecret extends SecretProof {
+    encryptedSecret: EncryptedText;
+    expiresIn: ExpiryOption;
 }
 
 export interface NewSecretRequest {
