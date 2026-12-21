@@ -18,12 +18,16 @@ export class InvalidLinkKeyError extends Error {
     }
 }
 
+const isLinkKey = (linkKey: string): boolean => LINK_KEY_PATTERN.test(linkKey);
+
 export const createLinkKey = (): string => {
     return createRandomKey();
 };
 
 export const deriveSecretKey = async (linkKey: string, passphrase: string): Promise<SecretKey> => {
-    if (!LINK_KEY_PATTERN.test(linkKey)) throw new InvalidLinkKeyError();
+    if (!isLinkKey(linkKey)) {
+        throw new InvalidLinkKeyError();
+    }
 
     const linkKeyBytes = fromBase64Url(linkKey);
     const keyCheck = await deriveKeyCheck(linkKeyBytes);
