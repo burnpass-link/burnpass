@@ -276,6 +276,7 @@ test.each([
 
         const revealed = await revealWith(linkKey);
 
+        expect(burnPass.revealRequests).toEqual(['olderone']);
         expect(revealed.exitCode).toBe(0);
         expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
     },

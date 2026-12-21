@@ -38,7 +38,7 @@ const response = await fetch(`${BURNPASS_ORIGIN}/api/secrets/${secretId}/reveal`
 const plaintext = await decrypt(await response.json(), encryptionKey);
 ```
 
-`readShareLink` returns `null` when the path isn't `/s/<secret id>`, and throws if the text isn't a web address at all, so check with `URL.canParse` first. It returns the part after `#` as written, even when it is empty or has a stray character, so a link that was changed on the way still gives you its secret id. `deriveSecretKey` is what judges the link key.
+`readShareLink` returns `null` when the path isn't `/s/<secret id>`, and throws if the text isn't a web address at all, so check with `URL.canParse` first. It returns the part after `#` without checking it, even when it is empty or has a stray character, so a link that was changed on the way still gives you its secret id. `deriveSecretKey` is what judges the link key.
 
 The server checks `key_check` first, so a link that was changed on the way is refused without deleting the secret or using a passphrase attempt. The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
 

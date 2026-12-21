@@ -22,7 +22,8 @@ export interface StoredFakeSecretRequest {
     reply: { ciphertext: string; iv: string; public_key: string } | null;
 }
 
-const haveBothKeyChecks = (...keyChecks: (string | undefined)[]): boolean => keyChecks.every(Boolean);
+const haveBothKeyChecks = (storedKeyCheck: string | undefined, sentKeyCheck: string | undefined): boolean =>
+    Boolean(storedKeyCheck) && Boolean(sentKeyCheck);
 
 const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | undefined): boolean => {
     if (!haveBothKeyChecks(secret.key_check, sentKeyCheck)) {
