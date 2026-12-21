@@ -38,7 +38,6 @@ test('the key check does not contain the link key', async () => {
 
     const { keyCheck } = await deriveSecretKey(linkKey, '');
 
-    expect(keyCheck).not.toBe(linkKey);
     expect(keyCheck).not.toContain(linkKey);
 });
 
