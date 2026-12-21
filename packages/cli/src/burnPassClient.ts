@@ -23,7 +23,13 @@ export interface StoredSecretRequest {
 export interface NewSecret {
     encryptedSecret: EncryptedText;
     passphraseProof: string;
+    keyCheck: string;
     expiresIn: ExpiryOption;
+}
+
+export interface SecretProof {
+    passphraseProof: string;
+    keyCheck: string;
 }
 
 export interface NewSecretRequest {
@@ -100,9 +106,19 @@ export const createBurnPassClient = (origin: string) => {
     };
 
     return {
-        storeSecret: async ({ encryptedSecret, passphraseProof, expiresIn }: NewSecret): Promise<StoredSecret> => {
+        storeSecret: async ({
+            encryptedSecret,
+            passphraseProof,
+            keyCheck,
+            expiresIn,
+        }: NewSecret): Promise<StoredSecret> => {
             const response = await sendRequest('POST', '/secrets', {
-                body: { ...encryptedSecret, passphrase_proof: passphraseProof, expires_in: expiresIn },
+                body: {
+                    ...encryptedSecret,
+                    passphrase_proof: passphraseProof,
+                    key_check: keyCheck,
+                    expires_in: expiresIn,
+                },
             });
 
             return readStoredResponse(response);
@@ -115,9 +131,9 @@ export const createBurnPassClient = (origin: string) => {
             return { isPassphraseProtected: is_passphrase_protected, expiresAt: expires_at };
         },
 
-        revealSecret: async (secretId: string, passphraseProof: string): Promise<EncryptedText> => {
+        revealSecret: async (secretId: string, { passphraseProof, keyCheck }: SecretProof): Promise<EncryptedText> => {
             const response = await sendRequest('POST', `/secrets/${secretId}/reveal`, {
-                body: { passphrase_proof: passphraseProof },
+                body: { passphrase_proof: passphraseProof, key_check: keyCheck },
             });
             const { ciphertext, iv } = (await response.json()) as EncryptedText;
 
