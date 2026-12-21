@@ -107,10 +107,14 @@ const rethrowAsRevealFailure = (error: unknown): never => {
 };
 
 const readSecretId = (shareLinkOrSecretId: string): string => {
-    if (!URL.canParse(shareLinkOrSecretId)) return shareLinkOrSecretId;
+    if (!URL.canParse(shareLinkOrSecretId)) {
+        return shareLinkOrSecretId;
+    }
 
     const shareLink = readShareLink(shareLinkOrSecretId);
-    if (!shareLink) throw new CommandError("That isn't a BurnPass share link.");
+    if (!shareLink) {
+        throw new CommandError("That isn't a BurnPass share link.");
+    }
 
     return shareLink.secretId;
 };
