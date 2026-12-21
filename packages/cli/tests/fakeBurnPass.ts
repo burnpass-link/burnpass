@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { CHANGED_LINK_MESSAGE } from '../src/secrets.ts';
+
 export interface StoredFakeSecret {
     ciphertext: string;
     iv: string;
@@ -19,9 +21,6 @@ export interface StoredFakeSecretRequest {
     manageToken: string;
     reply: { ciphertext: string; iv: string; public_key: string } | null;
 }
-
-const CHANGED_LINK_MESSAGE =
-    'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.';
 
 const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | undefined): boolean => {
     const storedKeyCheck = secret.key_check;
