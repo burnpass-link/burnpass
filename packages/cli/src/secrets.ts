@@ -14,6 +14,11 @@ import type { ExpiryOption } from './expiry.ts';
 import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
 import { readPassphraseToReveal, type PassphraseToRevealSource } from './secretInput.ts';
 
+export const CHANGED_LINK_MESSAGE =
+    'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.';
+
+const UNUSABLE_LINK_KEY_ERROR_NAMES = ['DataError', 'InvalidCharacterError'];
+
 export interface NewSharedSecret {
     secret: string;
     passphrase: string;
@@ -54,7 +59,7 @@ export const revealSecret = async (
     await ensureDestinationIsReady(destination, terminal);
 
     const passphrase = found.isPassphraseProtected ? await readPassphraseToReveal(passphraseSource, terminal) : '';
-    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, passphrase);
+    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKeyFromLink(linkKey, passphrase);
     const encryptedSecret = await burnPass
         .revealSecret(secretId, { passphraseProof, keyCheck })
         .catch(rethrowAsRevealFailure);
@@ -88,6 +93,14 @@ export const destroySecret = async (
     });
     await savedLinks.secrets.forget(secretId);
 };
+
+const isUnusableLinkKey = (error: unknown): boolean =>
+    error instanceof DOMException && UNUSABLE_LINK_KEY_ERROR_NAMES.includes(error.name);
+
+const deriveSecretKeyFromLink = (linkKey: string, passphrase: string) =>
+    deriveSecretKey(linkKey, passphrase).catch((error: unknown) => {
+        throw isUnusableLinkKey(error) ? new CommandError(CHANGED_LINK_MESSAGE) : error;
+    });
 
 const rethrowAsRevealFailure = (error: unknown): never => {
     throw error instanceof ApiRequestError && error.isGone

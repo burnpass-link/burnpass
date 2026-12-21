@@ -1,10 +1,11 @@
-import { createLinkKey, decrypt, deriveSecretKey, readShareLink, shareLinkUrl } from '@burnpass/crypto';
+import { createLinkKey, decrypt, deriveSecretKey, encrypt, readShareLink, shareLinkUrl } from '@burnpass/crypto';
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
-import { CHANGED_LINK_MESSAGE, startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
+import { CHANGED_LINK_MESSAGE } from '../src/secrets.ts';
+import { startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
 import { runBurnPassInTest } from './runBurnPassInTest.ts';
 
 let burnPass: FakeBurnPass;
@@ -228,4 +229,57 @@ test('--save-to and --print cannot be used together', async () => {
 
     expect(revealed.notices).toBe('Pick one of --save-to or --print.');
     expect(burnPass.secrets.size).toBe(1);
+});
+
+const CUT_OFF_LINK_KEY_LENGTHS = [10, 41, 42];
+
+test('a cut-off link key is refused each time and the full link still reveals the secret', async () => {
+    const shared = await runBurnPassInTest(['share'], { env, stdin: 'staging-db-password' });
+    const { secretId, linkKey } = readShareLink(shared.output)!;
+
+    for (const keptCharacters of CUT_OFF_LINK_KEY_LENGTHS) {
+        const cutOffLink = shareLinkUrl(burnPass.origin, { secretId, linkKey: linkKey.slice(0, keptCharacters) });
+        const refused = await runBurnPassInTest(['reveal', cutOffLink], { env });
+
+        expect(refused.exitCode).toBe(1);
+        expect(refused.notices).toBe(CHANGED_LINK_MESSAGE);
+        expect(burnPass.secrets.size).toBe(1);
+    }
+
+    const revealed = await runBurnPassInTest(['reveal', shared.output], { env });
+
+    expect(revealed.exitCode).toBe(0);
+    expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
+});
+
+test('a cut-off link key on a secret with a passphrase is refused by the server and the secret stays', async () => {
+    const shared = await runBurnPassInTest(['share', '--passphrase-env', 'SHARE_PASSPHRASE'], {
+        env: { ...env, SHARE_PASSPHRASE: 'correct horse' },
+        stdin: 'staging-db-password',
+    });
+    const { secretId, linkKey } = readShareLink(shared.output)!;
+    const cutOffLink = shareLinkUrl(burnPass.origin, { secretId, linkKey: linkKey.slice(0, 42) });
+
+    const refused = await runBurnPassInTest(['reveal', cutOffLink, '--passphrase-env', 'REVEAL_PASSPHRASE'], {
+        env: { ...env, REVEAL_PASSPHRASE: 'correct horse' },
+    });
+
+    expect(refused.exitCode).toBe(1);
+    expect(refused.notices).toBe(CHANGED_LINK_MESSAGE);
+    expect(burnPass.secrets.size).toBe(1);
+});
+
+test('a secret stored without a key check is revealed with the right link', async () => {
+    const linkKey = createLinkKey();
+    const { encryptionKey } = await deriveSecretKey(linkKey, '');
+    const encrypted = await encrypt('staging-db-password', encryptionKey);
+    burnPass.secrets.set('olderone', { ...encrypted, passphrase_proof: '', expires_in: '1d', manageToken: 'token' });
+
+    const olderLink = shareLinkUrl(burnPass.origin, { secretId: 'olderone', linkKey });
+
+    const revealed = await runBurnPassInTest(['reveal', olderLink], { env });
+
+    expect(revealed.exitCode).toBe(0);
+    expect(revealed.copiedToClipboard).toEqual(['staging-db-password']);
+    expect(burnPass.secrets.size).toBe(0);
 });
