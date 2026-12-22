@@ -1,20 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import {
-    access,
-    chmod,
-    constants,
-    mkdir,
-    open,
-    readFile,
-    realpath,
-    rename,
-    rm,
-    stat,
-    writeFile,
-} from 'node:fs/promises';
+import { access, chmod, constants, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
+import { createFileLock } from './savedLinksLock.ts';
+import {
+    describeBusySavedLinks,
+    describeDamagedSavedLinks,
+    describeDiskFullForSavedLinks,
+    describeUnreadableSavedLinks,
+    describeUnwritableSavedLinks,
+} from './savedLinksMessages.ts';
 
 export interface SavedSecret {
     origin: string;
@@ -39,7 +34,6 @@ const EMPTY_SAVED_LINKS: SavedLinksFile = { secrets: {}, secretRequests: {} };
 const STALE_LOCK_MS = 10_000;
 const LOCK_WAIT_LIMIT_MS = 30_000;
 const MAX_SAVE_ATTEMPTS = 5;
-const LOCK_RETRY_MS = 20;
 
 export const burnPassConfigFolder = (env: NodeJS.ProcessEnv): string => {
     const configDirectory = env.XDG_CONFIG_HOME || join(homedir(), '.config');
@@ -77,10 +71,6 @@ const doesPathExist = (path: string): Promise<boolean> =>
         () => false,
     );
 
-const isStale = (found: { mtimeMs: number }, staleLockMs: number): boolean => {
-    return Math.abs(Date.now() - found.mtimeMs) > staleLockMs;
-};
-
 const withoutExpired = <Saved extends { expiresAt: string }>(
     savedById: Record<string, Saved>,
 ): Record<string, Saved> => {
@@ -96,23 +86,23 @@ export const createSavedLinks = (
     const lockPath = `${path}.lock`;
 
     const throwDamaged = (): never => {
-        throw new SavedLinksFileError(`The file ${path} is damaged, so BurnPass can't read your saved links.`);
+        throw new SavedLinksFileError(describeDamagedSavedLinks(path));
     };
 
     const throwUnreadable = (): never => {
-        throw new SavedLinksFileError(
-            `Can't read ${path}. Check the permissions of the file and its folder, then try again.`,
-        );
+        throw new SavedLinksFileError(describeUnreadableSavedLinks(path));
     };
 
     const throwUnwritable = (): never => {
-        throw new SavedLinksFileError(
-            `Can't write to ${path}. Check the permissions of the file and its folder, then try again.`,
-        );
+        throw new SavedLinksFileError(describeUnwritableSavedLinks(path));
     };
 
     const throwDiskFull = (): never => {
-        throw new SavedLinksFileError(`Can't write to ${path} because the disk is full.`);
+        throw new SavedLinksFileError(describeDiskFullForSavedLinks(path));
+    };
+
+    const throwBusy = (): never => {
+        throw new SavedLinksFileError(describeBusySavedLinks(path));
     };
 
     const throwWriteFailure = (error: NodeJS.ErrnoException): never => {
@@ -154,89 +144,7 @@ export const createSavedLinks = (
         }
     };
 
-    const throwBusy = (): never => {
-        throw new SavedLinksFileError(
-            `Can't write to ${path} because another BurnPass command is using it. Try again.`,
-        );
-    };
-
-    const clearLockIfStale = async (lockedPath: string): Promise<void> => {
-        const found = await stat(lockedPath).catch(() => null);
-
-        if (found === null) {
-            return;
-        }
-        if (!isStale(found, staleLockMs)) {
-            return;
-        }
-
-        const claimPath = `${lockedPath}.claim-${found.ino}-${Math.floor(found.mtimeMs)}`;
-        const wasClaimed = await mkdir(claimPath).then(
-            () => true,
-            () => false,
-        );
-
-        if (!wasClaimed) {
-            await clearLockIfStale(claimPath);
-            return;
-        }
-
-        const stillFound = await stat(lockedPath).catch(() => null);
-        const isSameLock = stillFound?.ino === found.ino && stillFound.mtimeMs === found.mtimeMs;
-
-        try {
-            if (isSameLock) {
-                await rm(lockedPath, { recursive: true, force: true }).catch(throwWriteFailure);
-            }
-        } finally {
-            await rm(claimPath, { recursive: true, force: true }).catch(() => undefined);
-        }
-    };
-
-    const createLockFile = async (ownerId: string): Promise<boolean> => {
-        const lockFile = await open(lockPath, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-            return error.code === 'EEXIST' ? null : throwWriteFailure(error);
-        });
-
-        if (lockFile === null) {
-            return false;
-        }
-
-        await lockFile.writeFile(ownerId).catch(async (error: NodeJS.ErrnoException) => {
-            await lockFile.close().catch(() => undefined);
-            await rm(lockPath, { force: true }).catch(() => undefined);
-
-            return throwWriteFailure(error);
-        });
-        await lockFile.close();
-
-        return true;
-    };
-
-    const acquireLock = async (ownerId: string): Promise<void> => {
-        const giveUpAt = Date.now() + lockWaitLimitMs;
-
-        while (Date.now() < giveUpAt) {
-            if (await createLockFile(ownerId)) {
-                return;
-            }
-
-            await clearLockIfStale(lockPath);
-            await wait(LOCK_RETRY_MS + Math.random() * LOCK_RETRY_MS);
-        }
-
-        throwBusy();
-    };
-
-    const isLockHeldBy = async (ownerId: string): Promise<boolean> => {
-        return (await readFile(lockPath, 'utf8').catch(() => null)) === ownerId;
-    };
-
-    const releaseLock = async (ownerId: string): Promise<void> => {
-        if (await isLockHeldBy(ownerId)) {
-            await rm(lockPath, { force: true }).catch(() => undefined);
-        }
-    };
+    const lock = createFileLock({ lockPath, staleLockMs, lockWaitLimitMs, throwBusy, throwWriteFailure });
 
     const writeChange = async (
         change: (savedLinks: SavedLinksFile) => SavedLinksFile,
@@ -253,7 +161,7 @@ export const createSavedLinks = (
 
         await writeFile(temporaryPath, JSON.stringify(unexpired, null, 4), { mode: 0o600 }).catch(deleteTemporaryFile);
 
-        if (!(await isLockHeldBy(ownerId))) {
+        if (!(await lock.isHeldBy(ownerId))) {
             await rm(temporaryPath, { force: true });
             return false;
         }
@@ -269,9 +177,9 @@ export const createSavedLinks = (
 
         for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
             const ownerId = randomUUID();
-            await acquireLock(ownerId);
+            await lock.acquire(ownerId);
 
-            const wasWritten = await writeChange(change, ownerId).finally(() => releaseLock(ownerId));
+            const wasWritten = await writeChange(change, ownerId).finally(() => lock.release(ownerId));
 
             if (wasWritten) {
                 return;
