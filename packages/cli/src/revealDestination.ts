@@ -1,4 +1,4 @@
-import { access, constants, lstat, stat, writeFile } from 'node:fs/promises';
+import { access, constants, lstat, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { CommandError, createCommandError, type AudienceMessage } from './commandError.ts';
@@ -32,12 +32,12 @@ import {
 import type { Terminal } from './terminal.ts';
 import type { UnsavedTexts } from './unsavedTexts.ts';
 
-interface CheckedPlace {
+interface DestinationChecks {
     guard?: PathGuard;
     displayedPath?: string;
 }
 
-export type FileDestination = CheckedPlace &
+export type FileDestination = DestinationChecks &
     ({ kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string });
 
 export type RevealedText = { kind: 'secret' | 'reply'; text: string };
@@ -251,7 +251,13 @@ const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
 const saveToFile = async (path: string, revealedText: string, guard: PathGuard | undefined): Promise<void> => {
     const save = guard
         ? saveToCheckedFile(path, revealedText, guard)
-        : writeFile(path, revealedText, { mode: 0o600, flag: 'wx' });
+        : writeFile(path, revealedText, { mode: 0o600, flag: 'wx' }).catch(async (error: NodeJS.ErrnoException) => {
+              if (error.code !== 'EEXIST') {
+                  await rm(path, { force: true }).catch(() => undefined);
+              }
+
+              throw error;
+          });
 
     await save.catch((error: NodeJS.ErrnoException) => {
         throw error.code === 'EEXIST' ? new ExistingFileError(path) : error;

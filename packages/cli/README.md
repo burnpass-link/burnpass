@@ -99,7 +99,7 @@ Cursor (`.cursor/mcp.json`) or VS Code (`.vscode/mcp.json`, under `"servers"`):
 
 It gives the tool six tools: `share_secret_from_file`, `share_secret`, `destroy_secret`, `request_secret`, `save_reply_to_file` and `cancel_secret_request`. There's no tool to reveal a secret, so a secret never comes back into the conversation. Replies go straight into a file.
 
-It only reads and writes files inside `--folder`, which defaults to the folder it starts in. Pass `--folder` more than once to allow several. It refuses a file, your home folder, any folder that contains your home folder, and the root of the disk, so a prompt can't talk it into sharing your SSH keys. It follows links to where a file really is and checks that place, but a hard link inside an allowed folder can point at a file outside it, and BurnPass can't tell.
+It only reads and writes files inside `--folder`, which defaults to the folder it starts in. Pass `--folder` more than once to allow several. It refuses a file, your home folder, any folder that contains your home folder, and the root of the disk, so a prompt can't talk it into sharing your SSH keys. It follows links to where a file really is and checks that place, but a hard link inside an allowed folder can point at a file outside it, and BurnPass can't tell, and another program that can change files in the folder could swap a folder or file for a link at the moment BurnPass saves.
 
 ## What's kept on your computer
 

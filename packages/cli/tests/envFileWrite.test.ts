@@ -309,3 +309,51 @@ test.each([
     expect(failure.messageForMcp).not.toContain('Create a new request');
     expect(failure.message).not.toContain('request_secret');
 });
+
+test('a new plain file whose write fails halfway is removed and the secret is kept in the private file', async () => {
+    const newFile = join(workDirectory, 'secret.txt');
+    writes.failingPathPart = 'secret.txt';
+    writes.outcomes = ['cut'];
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'secret', text: 'staging-db-password' },
+            { kind: 'file', path: newFile },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow("Couldn't save the secret to");
+
+    const kept = await readConfigFolder();
+    expect(await stat(newFile).catch(() => null)).toBeNull();
+    expect(kept.map(({ text }) => text)).toEqual(['staging-db-password']);
+});
+
+test('a plain file that already exists is never removed when saving to it is refused', async () => {
+    const existingFile = join(workDirectory, 'secret.txt');
+    await writeFile(existingFile, 'keep me');
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'secret', text: 'staging-db-password' },
+            { kind: 'file', path: existingFile },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow();
+
+    expect(await readFile(existingFile, 'utf8')).toBe('keep me');
+});
+
+test('a new plain file and a new .env file are created readable only by their owner', async () => {
+    const newFile = join(workDirectory, 'secret.txt');
+    const newEnvFile = join(workDirectory, 'new.env');
+    const unsavedTexts = createUnsavedTexts(configFolder);
+
+    await saveToFileDestination({ kind: 'secret', text: 'one' }, { kind: 'file', path: newFile }, unsavedTexts);
+    await saveToFileDestination(
+        { kind: 'secret', text: 'two' },
+        { kind: 'envFile', path: newEnvFile, key: 'K' },
+        unsavedTexts,
+    );
+
+    expect([(await stat(newFile)).mode & 0o777, (await stat(newEnvFile)).mode & 0o777]).toEqual([0o600, 0o600]);
+});

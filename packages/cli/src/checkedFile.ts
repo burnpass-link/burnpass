@@ -93,7 +93,10 @@ export const saveToCheckedFile = async (path: string, revealedText: string, guar
 
     try {
         await confirmOrRemoveCreatedFile(handle, path, guard, true);
-        await overwrite(handle, revealedText);
+        await overwrite(handle, revealedText).catch(async (error: unknown) => {
+            await removeEmptyOrPartialFile(handle, path);
+            throw error;
+        });
     } finally {
         await handle.close();
     }
