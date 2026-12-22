@@ -121,7 +121,7 @@ export const cancelSecretRequest = async (
 
     await burnPass.cancelSecretRequest(secretRequestId, keys.manageToken).catch((error: unknown) => {
         if (error instanceof ConnectionClosedBeforeAnswerError) {
-            throw createCommandError(describeCancelConnectionClosed(error.host));
+            throw createCommandError(describeCancelConnectionClosed(error.host, secretRequestId));
         }
 
         throw error instanceof ApiRequestError && error.isGone

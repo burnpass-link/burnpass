@@ -110,7 +110,7 @@ export const destroySecret = async (
 
     await burnPass.destroySecret(secretId, saved.manageToken).catch((error: unknown) => {
         if (error instanceof ConnectionClosedBeforeAnswerError) {
-            throw createCommandError(describeDestroyConnectionClosed(error.host));
+            throw createCommandError(describeDestroyConnectionClosed(error.host, secretId));
         }
 
         throw error instanceof ApiRequestError && error.isGone
