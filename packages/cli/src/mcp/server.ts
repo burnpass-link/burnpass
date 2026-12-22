@@ -28,7 +28,8 @@ const envKeySchema = z
     .string()
     .optional()
     .describe('A key in a .env file, such as STRIPE_API_KEY. Leave it out to use the whole file.');
-const secretRequestIdSchema = z
+const secretRequestIdSchema = z.string().describe('The secret_request_id that request_secret returned.');
+const replySecretRequestIdSchema = z
     .string()
     .describe(
         'The secret_request_id that request_secret returned. The reply can only be opened where the request was made.',
@@ -56,8 +57,11 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
         ({ path, key, expires_in: expiresIn }) =>
             runTool(async () => {
                 const realPath = await allowedFolders.resolveFileToRead(path);
+                const guard = allowedFolders.guardFor(path);
                 const secret = await readSecretFile(
-                    key === undefined ? { kind: 'file', path: realPath } : { kind: 'envFile', path: realPath, key },
+                    key === undefined
+                        ? { kind: 'file', path: realPath, guard }
+                        : { kind: 'envFile', path: realPath, key, guard },
                 );
 
                 return describeSharedSecret(await shareSecret({ secret, passphrase: '', expiresIn }, connection));
@@ -139,7 +143,7 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
             description:
                 'Decrypts the reply to a secret request and writes it into a file, or under a key in a .env file. The reply never enters the conversation, and it can only be saved once.',
             inputSchema: z.object({
-                secret_request_id: secretRequestIdSchema,
+                secret_request_id: replySecretRequestIdSchema,
                 path: z.string().describe('The file to write, relative to the project folder.'),
                 key: z
                     .string()
@@ -152,7 +156,11 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
             runTool(async () => {
                 const destination = readFileDestination(path, key);
                 const realPath = await allowedFolders.resolveFileToWrite(path);
-                await saveReplyToFile(secretRequestId, { ...destination, path: realPath }, connection);
+                await saveReplyToFile(
+                    secretRequestId,
+                    { ...destination, path: realPath, displayedPath: path, guard: allowedFolders.guardFor(path) },
+                    connection,
+                );
 
                 return describeSavedFile(destination);
             }),

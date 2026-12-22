@@ -1,8 +1,9 @@
-import { access, constants, stat, writeFile } from 'node:fs/promises';
+import { access, constants, lstat, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { CommandError, createCommandError } from './commandError.ts';
+import { CommandError, createCommandError, type AudienceMessage } from './commandError.ts';
 import { type Cli } from './cli.ts';
+import { saveToCheckedEnvFile, saveToCheckedFile, type PathGuard } from './checkedFile.ts';
 import { EnvFileIncompleteError, saveToEnvFile } from './envFile.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import {
@@ -12,6 +13,7 @@ import {
     describeLockedEnvFile,
     describeLockedFolder,
     describeMissingFolder,
+    describeUnusablePath,
     EMPTY_SAVE_KEY_MESSAGE,
     NO_CLIPBOARD_MESSAGE,
 } from './inputMessages.ts';
@@ -29,7 +31,13 @@ import {
 import type { Terminal } from './terminal.ts';
 import type { UnsavedTexts } from './unsavedTexts.ts';
 
-export type FileDestination = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
+interface CheckedPlace {
+    guard?: PathGuard;
+    displayedPath?: string;
+}
+
+export type FileDestination = CheckedPlace &
+    ({ kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string });
 
 export type RevealedText = { kind: 'secret' | 'reply'; text: string };
 
@@ -75,6 +83,8 @@ export const ensureDestinationIsReady = async (destination: RevealDestination, t
 };
 
 export const ensureFileDestinationIsReady = async (destination: FileDestination): Promise<void> => {
+    await ensurePathIsUsable(destination.path, destination.displayedPath ?? destination.path);
+
     switch (destination.kind) {
         case 'file':
             await ensureFolderCanBeWritten(dirname(destination.path));
@@ -118,7 +128,7 @@ export const saveToFileDestination = async (
     await keepTextWhenSavingFails(
         revealed,
         () => writeToFileDestination(revealed.text, destination),
-        (keptPath, failure) => describeSaveFailure(destination.path, keptPath, failure),
+        (keptPath, failure) => describeSaveFailure(destination.displayedPath ?? destination.path, keptPath, failure),
         unsavedTexts,
     );
 };
@@ -130,13 +140,15 @@ export const describeSavedFile = (destination: FileDestination): string => {
 const writeToFileDestination = async (revealedText: string, destination: FileDestination): Promise<void> => {
     switch (destination.kind) {
         case 'file':
-            return saveToFile(destination.path, revealedText);
+            return saveToFile(destination.path, revealedText, destination.guard);
         case 'envFile':
-            return saveToEnvFile(destination.path, destination.key, revealedText);
+            return destination.guard
+                ? saveToCheckedEnvFile(destination.path, destination.key, revealedText, destination.guard)
+                : saveToEnvFile(destination.path, destination.key, revealedText);
     }
 };
 
-const describeSaveFailure = (path: string, keptPath: string, failure: unknown): string => {
+const describeSaveFailure = (path: string, keptPath: string, failure: unknown): string | AudienceMessage => {
     return failure instanceof EnvFileIncompleteError
         ? describeIncompleteFileSaveFailure(path, keptPath)
         : describeFileSaveFailure(path, keptPath);
@@ -161,7 +173,7 @@ const createLostTextError = (kind: RevealedText['kind'], failure: unknown): Comm
 const keepTextWhenSavingFails = async (
     revealed: RevealedText,
     save: () => Promise<void>,
-    describeKept: (keptPath: string, failure: unknown) => string,
+    describeKept: (keptPath: string, failure: unknown) => string | AudienceMessage,
     unsavedTexts: UnsavedTexts,
 ): Promise<void> => {
     const failure = await save().then(
@@ -177,7 +189,7 @@ const keepTextWhenSavingFails = async (
         throw createLostTextError(revealed.kind, failure.error);
     });
 
-    throw new CommandError(describeKept(keptPath, failure.error));
+    throw createCommandError(describeKept(keptPath, failure.error));
 };
 
 const isFolder = (path: string): Promise<boolean> =>
@@ -191,6 +203,16 @@ const doesPathExist = (path: string): Promise<boolean> =>
         () => true,
         () => false,
     );
+
+const UNUSABLE_PATH_CODES = new Set(['ENAMETOOLONG', 'ERR_INVALID_ARG_VALUE']);
+
+const ensurePathIsUsable = async (path: string, displayedPath: string): Promise<void> => {
+    await lstat(path).catch((error: NodeJS.ErrnoException) => {
+        if (UNUSABLE_PATH_CODES.has(error.code ?? '')) {
+            throw new CommandError(describeUnusablePath(displayedPath));
+        }
+    });
+};
 
 const ensureFolderCanBeWritten = async (folder: string): Promise<void> => {
     if (!(await isFolder(folder))) {
@@ -224,8 +246,12 @@ const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
     });
 };
 
-const saveToFile = async (path: string, revealedText: string): Promise<void> => {
-    await writeFile(path, revealedText, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+const saveToFile = async (path: string, revealedText: string, guard: PathGuard | undefined): Promise<void> => {
+    const save = guard
+        ? saveToCheckedFile(path, revealedText, guard)
+        : writeFile(path, revealedText, { mode: 0o600, flag: 'wx' });
+
+    await save.catch((error: NodeJS.ErrnoException) => {
         throw error.code === 'EEXIST' ? new ExistingFileError(path) : error;
     });
 };

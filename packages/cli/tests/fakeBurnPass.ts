@@ -43,6 +43,7 @@ export const startFakeBurnPass = async (ids: string[] = []) => {
     const behaviour = {
         revealAnswer: 'intact' as RevealAnswer,
         beforeStoring: undefined as (() => Promise<void>) | undefined,
+        beforeRevealingReply: undefined as (() => Promise<void>) | undefined,
     };
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
 
@@ -162,6 +163,7 @@ export const startFakeBurnPass = async (ids: string[] = []) => {
             return respond(response, 204);
         }
         if (isCall('POST', 'secret-requests', 'reply/reveal')) {
+            await behaviour.beforeRevealingReply?.();
             if (isManageTokenWrong(secretRequest)) {
                 return respond(response, 410);
             }

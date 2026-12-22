@@ -16,6 +16,7 @@ import { type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
 import { BLANK_LABEL_MESSAGE, describeNoRequestFound, type LinkCommand } from './inputMessages.ts';
 import {
+    describeCancelConnectionClosed,
     describeReplyConnectionClosed,
     NO_REPLY_YET_MESSAGE,
     REPLY_CUT_OFF_MESSAGE,
@@ -119,6 +120,10 @@ export const cancelSecretRequest = async (
     );
 
     await burnPass.cancelSecretRequest(secretRequestId, keys.manageToken).catch((error: unknown) => {
+        if (error instanceof ConnectionClosedBeforeAnswerError) {
+            throw createCommandError(describeCancelConnectionClosed(error.host));
+        }
+
         throw error instanceof ApiRequestError && error.isGone
             ? new CommandError(describeNoRequestFound(secretRequestId))
             : error;

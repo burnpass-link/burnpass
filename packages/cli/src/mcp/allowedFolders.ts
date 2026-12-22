@@ -1,9 +1,11 @@
-import { lstat, readlink, realpath } from 'node:fs/promises';
+import { lstat, readlink, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, parse, relative, resolve } from 'node:path';
 
+import type { PathGuard } from '../checkedFile.ts';
 import { CommandError } from '../commandError.ts';
 import {
+    describeFileInsteadOfFolder,
     describeFileNotFound,
     describeMissingFolder,
     describeMissingFolderForPath,
@@ -17,6 +19,7 @@ export interface AllowedFolders {
     folders: string[];
     resolveFileToRead: (path: string) => Promise<string>;
     resolveFileToWrite: (path: string) => Promise<string>;
+    guardFor: (requestedPath: string) => PathGuard;
 }
 
 export const createAllowedFolders = async (requestedFolders: string[]): Promise<AllowedFolders> => {
@@ -41,13 +44,20 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
                 );
             });
 
+            if (folders.includes(realPath)) {
+                throw new CommandError(describeUnreadableFile(path));
+            }
+
             return ensureIsInsideAllowedFolders(path, realPath);
         },
         resolveFileToWrite: async (path) => {
             refuseEmptyPath(path);
             const landingPath = await findWhereWriteLands(resolve(projectFolder, path), path);
 
-            return ensureIsInsideAllowedFolders(path, landingPath);
+            return folders.includes(landingPath) ? landingPath : ensureIsInsideAllowedFolders(path, landingPath);
+        },
+        guardFor: (requestedPath) => (realPath) => {
+            ensureIsInsideAllowedFolders(requestedPath, realPath);
         },
     };
 };
@@ -59,7 +69,10 @@ const refuseEmptyPath = (path: string): void => {
 };
 
 const isTooBroadToAllow = async (realFolder: string): Promise<boolean> => {
-    return realFolder === parse(realFolder).root || realFolder === (await realpath(homedir()));
+    const realHome = await realpath(homedir());
+    const isRoot = realFolder === parse(realFolder).root;
+
+    return isRoot || realFolder === realHome || isInsideFolder(realHome, realFolder);
 };
 
 const resolveAllowedFolder = async (folder: string): Promise<string> => {
@@ -67,6 +80,9 @@ const resolveAllowedFolder = async (folder: string): Promise<string> => {
         throw new CommandError(describeMissingFolder(folder));
     });
 
+    if (!(await stat(realFolder)).isDirectory()) {
+        throw new CommandError(describeFileInsteadOfFolder(folder));
+    }
     if (await isTooBroadToAllow(realFolder)) {
         throw new CommandError(describeTooBroadFolder(realFolder));
     }

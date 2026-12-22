@@ -1,5 +1,6 @@
-import { mkdir, mkdtemp, realpath, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { dirname } from 'node:path';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vite-plus/test';
 
@@ -62,4 +63,18 @@ test('a relative link found through a linked folder is followed from where the f
     await symlink('../real.env', join(projectFolder, 'a', 'b', 'link.env'));
 
     expect(await allowedFolders.resolveFileToWrite('shortcut/link.env')).toBe(join(projectFolder, 'a', 'real.env'));
+});
+
+test('a file is refused as a folder to allow', async () => {
+    await writeFile(join(workDirectory, 'notes.env'), 'A=1');
+
+    await expect(createAllowedFolders([join(workDirectory, 'notes.env')])).rejects.toThrow('notes.env');
+});
+
+test('the folder that holds the home folder is refused as a folder to allow', async () => {
+    await expect(createAllowedFolders([dirname(await realpath(homedir()))])).rejects.toThrow('too broad');
+});
+
+test('a folder that does not hold the home folder is allowed', async () => {
+    await expect(createAllowedFolders([workDirectory])).resolves.toBeDefined();
 });

@@ -111,11 +111,11 @@ const isStoredResponseBody = (body: unknown): body is StoredResponseBody => {
         return false;
     }
 
-    const isIdLinksCanCarry = LINK_ID_PATTERN.test(body.id);
+    const hasLinkSafeId = LINK_ID_PATTERN.test(body.id);
     const hasManageToken = body.manage_token !== '';
-    const expiresOnADate = !Number.isNaN(Date.parse(body.expires_at));
+    const hasExpiryDate = !Number.isNaN(Date.parse(body.expires_at));
 
-    return isIdLinksCanCarry && hasManageToken && expiresOnADate;
+    return hasLinkSafeId && hasManageToken && hasExpiryDate;
 };
 
 interface FoundSecretResponseBody {
@@ -132,7 +132,11 @@ export const createBurnPassClient = (origin: string) => {
     const sendRequest = async (
         method: 'GET' | 'POST' | 'DELETE',
         path: string,
-        { body, manageToken, opensOnce = false }: { body?: object; manageToken?: string; opensOnce?: boolean } = {},
+        {
+            body,
+            manageToken,
+            isNotRepeatable = false,
+        }: { body?: object; manageToken?: string; isNotRepeatable?: boolean } = {},
     ): Promise<Response> => {
         const response = await fetch(`${origin}/api${path}`, {
             method,
@@ -146,7 +150,7 @@ export const createBurnPassClient = (origin: string) => {
         }).catch((error: unknown) => {
             const host = new URL(origin).host;
 
-            throw opensOnce && !provesNothingWasSent(error)
+            throw isNotRepeatable && !provesNothingWasSent(error)
                 ? new ConnectionClosedBeforeAnswerError(host)
                 : new UnreachableServerError(host);
         });
@@ -197,7 +201,7 @@ export const createBurnPassClient = (origin: string) => {
         revealSecret: async (secretId: string, { passphraseProof, keyCheck }: SecretProof): Promise<EncryptedText> => {
             const response = await sendRequest('POST', `/secrets/${secretId}/reveal`, {
                 body: { passphrase_proof: passphraseProof, key_check: keyCheck },
-                opensOnce: true,
+                isNotRepeatable: true,
             });
             const { ciphertext, iv } = await readRevealAnswer(response, ['ciphertext', 'iv']);
 
@@ -205,7 +209,7 @@ export const createBurnPassClient = (origin: string) => {
         },
 
         destroySecret: async (secretId: string, manageToken: string): Promise<void> => {
-            await sendRequest('DELETE', `/secrets/${secretId}`, { manageToken });
+            await sendRequest('DELETE', `/secrets/${secretId}`, { manageToken, isNotRepeatable: true });
         },
 
         storeSecretRequest: async ({
@@ -227,14 +231,14 @@ export const createBurnPassClient = (origin: string) => {
         },
 
         cancelSecretRequest: async (secretRequestId: string, manageToken: string): Promise<void> => {
-            await sendRequest('DELETE', `/secret-requests/${secretRequestId}`, { manageToken });
+            await sendRequest('DELETE', `/secret-requests/${secretRequestId}`, { manageToken, isNotRepeatable: true });
         },
 
         revealReply: async (secretRequestId: string, manageToken: string): Promise<EncryptedReply> => {
             const response = await sendRequest('POST', `/secret-requests/${secretRequestId}/reply/reveal`, {
                 body: {},
                 manageToken,
-                opensOnce: true,
+                isNotRepeatable: true,
             });
             const { ciphertext, iv, public_key } = await readRevealAnswer(response, ['ciphertext', 'iv', 'public_key']);
 

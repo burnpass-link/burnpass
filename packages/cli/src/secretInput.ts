@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
+import { readCheckedFile, type PathGuard } from './checkedFile.ts';
 import { CommandError, createCommandError } from './commandError.ts';
 import {
     describeEmptyVariable,
@@ -17,7 +18,10 @@ import {
 } from './inputMessages.ts';
 import type { Terminal } from './terminal.ts';
 
-export type SecretFileSource = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
+export type SecretFileSource = { guard?: PathGuard } & (
+    | { kind: 'file'; path: string }
+    | { kind: 'envFile'; path: string; key: string }
+);
 
 export type SecretSource = { kind: 'terminal' } | { kind: 'env'; name: string } | SecretFileSource;
 
@@ -68,9 +72,9 @@ const readSecretFrom = async (source: SecretSource, terminal: Terminal): Promise
 const readSecretFileContents = async (source: SecretFileSource): Promise<string> => {
     switch (source.kind) {
         case 'file':
-            return withoutTrailingNewline(await readFileContents(source.path));
+            return withoutTrailingNewline(await readFileContents(source.path, source.guard));
         case 'envFile':
-            return readEnvFileKey(source.path, source.key);
+            return readEnvFileKey(source.path, source.key, source.guard);
     }
 };
 
@@ -102,12 +106,12 @@ const readPassphraseVariable = (name: string, env: NodeJS.ProcessEnv): string =>
     return passphrase;
 };
 
-const readEnvFileKey = async (path: string, key: string): Promise<string> => {
+const readEnvFileKey = async (path: string, key: string, guard: PathGuard | undefined): Promise<string> => {
     if (key.trim() === '') {
         throw createCommandError(EMPTY_SHARE_KEY_MESSAGE);
     }
 
-    const variable = parseEnv(await readFileContents(path))[key];
+    const variable = parseEnv(await readFileContents(path, guard))[key];
 
     if (variable === undefined) {
         throw new CommandError(describeKeyNotFound(path, key));
@@ -116,8 +120,14 @@ const readEnvFileKey = async (path: string, key: string): Promise<string> => {
     return variable;
 };
 
-const readFileContents = async (path: string): Promise<string> => {
-    return readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+const readFileContents = async (path: string, guard: PathGuard | undefined): Promise<string> => {
+    const contents = guard ? readCheckedFile(path, guard) : readFile(path, 'utf8');
+
+    return contents.catch((error: NodeJS.ErrnoException) => {
+        if (error instanceof CommandError) {
+            throw error;
+        }
+
         throw new CommandError(error.code === 'ENOENT' ? describeFileNotFound(path) : describeUnreadableFile(path));
     });
 };

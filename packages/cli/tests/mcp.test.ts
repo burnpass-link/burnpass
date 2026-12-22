@@ -1,6 +1,6 @@
 import { decrypt, deriveSecretKey, encryptReply, readRequestLink, readShareLink } from '@burnpass/crypto';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -177,9 +177,10 @@ test('a reply that cannot be written into a .env file is kept in a private file 
     const [unsavedName] = (await readdir(unsavedDirectory)).filter((name) => name.startsWith(UNSAVED_TEXT_PREFIX));
 
     expect(saved.isError).toBe(true);
-    expect(saved.text).toBe(
-        `Couldn't save the secret to ${join(await realpath(projectFolder), '.env')}. It's been saved to ${join(unsavedDirectory, unsavedName)} instead. Copy the secret and delete the file.`,
+    expect(saved.text).toContain(
+        `Couldn't save the secret to .env. It's been saved to ${join(unsavedDirectory, unsavedName)}`,
     );
+    expect(saved.text).not.toContain('Copy the secret');
     expect(await readFile(join(unsavedDirectory, unsavedName), 'utf8')).toBe(`it's "a" \`b\``);
 });
 
@@ -469,3 +470,106 @@ test.each([['cancel_secret_request'], ['save_reply_to_file']])(
         expect(refused.text).not.toContain('Copy the whole link');
     },
 );
+
+test('a folder swapped for a link outside while the reply is being opened keeps the reply out of that folder', async () => {
+    const outsideFolder = join(workDirectory, 'outside');
+    await mkdir(outsideFolder);
+    await mkdir(join(projectFolder, 'rdir'));
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+    burnPass.behaviour.beforeRevealingReply = async () => {
+        await rm(join(projectFolder, 'rdir'), { recursive: true });
+        await symlink(outsideFolder, join(projectFolder, 'rdir'));
+    };
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'rdir/race.txt' });
+
+    expect(saved.isError).toBe(true);
+    expect(await readdir(outsideFolder)).toEqual([]);
+    expect(await readdir(join(workDirectory, 'config', 'burnpass'))).toContainEqual(
+        expect.stringContaining(UNSAVED_TEXT_PREFIX),
+    );
+});
+
+test('a .env file swapped for a link outside while the reply is being opened is left alone', async () => {
+    const outsideFile = join(workDirectory, 'outside.env');
+    await writeFile(outsideFile, 'A=1\n');
+    await writeFile(join(projectFolder, 'race.env'), 'B=2\n');
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+    burnPass.behaviour.beforeRevealingReply = async () => {
+        await rm(join(projectFolder, 'race.env'));
+        await symlink(outsideFile, join(projectFolder, 'race.env'));
+    };
+
+    const saved = await callTool('save_reply_to_file', {
+        secret_request_id: secretRequestId,
+        path: 'race.env',
+        key: 'STRIPE_KEY',
+    });
+
+    expect(saved.isError).toBe(true);
+    expect(await readFile(outsideFile, 'utf8')).toBe('A=1\n');
+});
+
+test('a failed save tells an AI tool where the private file is without asking it to copy the secret', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), `it's "a" \`b\``);
+
+    const saved = await callTool('save_reply_to_file', {
+        secret_request_id: secretRequestId,
+        path: '.env',
+        key: 'STRIPE_API_KEY',
+    });
+
+    expect(saved.text).not.toContain('Copy the secret');
+});
+
+test.each([
+    ['the project folder itself', '.'],
+    ['the project folder written as a full path', 'PROJECT'],
+])('%s is not called outside the folders when a reply is saved to it', async (_, requestedPath) => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+
+    const saved = await callTool('save_reply_to_file', {
+        secret_request_id: secretRequestId,
+        path: requestedPath === 'PROJECT' ? projectFolder : requestedPath,
+    });
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).not.toContain('outside the folders');
+    expect(saved.text).toContain('is a folder');
+    expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
+});
+
+test('the project folder itself is not called outside the folders when a secret is read from it', async () => {
+    const shared = await callTool('share_secret_from_file', { path: '.' });
+
+    expect(shared.isError).toBe(true);
+    expect(shared.text).not.toContain('outside the folders');
+    expect(shared.text).toContain("Can't read");
+});
+
+test('a path that can never be written is refused before the reply is opened', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'a\u0000b' });
+    const tooLong = await callTool('save_reply_to_file', {
+        secret_request_id: secretRequestId,
+        path: 'a'.repeat(400),
+    });
+
+    expect([saved.isError, tooLong.isError]).toEqual([true, true]);
+    expect(burnPass.secretRequests.get(secretRequestId)?.reply).toBeTruthy();
+});
+
+test('cancel_secret_request does not describe how a reply is opened', async () => {
+    const { tools } = await client.listTools();
+    const cancel = JSON.stringify(tools.find(({ name }) => name === 'cancel_secret_request')?.inputSchema);
+    const save = JSON.stringify(tools.find(({ name }) => name === 'save_reply_to_file')?.inputSchema);
+
+    expect(cancel).not.toContain('The reply can only be opened');
+    expect(save).toContain('The reply can only be opened');
+});
