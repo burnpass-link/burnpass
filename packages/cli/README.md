@@ -34,7 +34,7 @@ To destroy a link before anyone opens it:
 burnpass destroy <share link or secret id>
 ```
 
-This works for links shared from the same computer, because that's where the manage token is kept.
+This works for links shared from the same computer, because that's where the manage token is kept. `destroy` and `cancel` refuse a link from another website, and so does `reveal`, before they send anything.
 
 ## Reveal a share link
 
@@ -104,6 +104,8 @@ It only reads and writes files inside `--folder`, which defaults to the folder i
 ## What's kept on your computer
 
 Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire.
+
+`reveal` checks where the secret will be saved before it opens anything. If saving or copying still fails after the secret is open, the secret is kept in a new file in the same folder, readable only by you, and the message says where. Delete that file once you've moved the secret.
 
 Set `BURNPASS_ORIGIN` to point the CLI at another BurnPass server.
 

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, parse, relative, resolve } from 'node:path';
 
 import { CommandError } from '../cli.ts';
+import { describeUnreadableFile } from '../secretInput.ts';
 
 export interface AllowedFolders {
     folders: string[];
@@ -17,7 +18,7 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
     const ensureIsInsideAllowedFolders = (requestedPath: string, realPath: string): string => {
         if (!folders.some((folder) => isInsideFolder(realPath, folder))) {
             throw new CommandError(
-                `${requestedPath} is outside the folders BurnPass can use (${folders.join(', ')}). Start the server with --folder to allow another folder.`,
+                `${requestedPath} is outside the folders BurnPass is allowed to use (${folders.join(', ')}). To allow another folder, start the server with --folder.`,
             );
         }
 
@@ -28,7 +29,7 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
         folders,
         resolveFileToRead: async (path) => {
             const realPath = await realpath(resolve(projectFolder, path)).catch(() => {
-                throw new CommandError(`Couldn't read ${path}.`);
+                throw new CommandError(describeUnreadableFile(path));
             });
 
             return ensureIsInsideAllowedFolders(path, realPath);
@@ -46,7 +47,7 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
 
 const resolveAllowedFolder = async (folder: string): Promise<string> => {
     const realFolder = await realpath(folder).catch(() => {
-        throw new CommandError(`The folder ${folder} doesn't exist.`);
+        throw new CommandError(`The folder ${folder} doesn't exist. Use --folder with a folder that does.`);
     });
 
     if (realFolder === parse(realFolder).root || realFolder === (await realpath(homedir()))) {
@@ -60,7 +61,7 @@ const resolveAllowedFolder = async (folder: string): Promise<string> => {
 
 const resolveExistingFolder = async (folder: string, requestedPath: string): Promise<string> => {
     return realpath(folder).catch(() => {
-        throw new CommandError(`The folder for ${requestedPath} doesn't exist.`);
+        throw new CommandError(`The folder for ${requestedPath} doesn't exist. Create or choose a different path.`);
     });
 };
 

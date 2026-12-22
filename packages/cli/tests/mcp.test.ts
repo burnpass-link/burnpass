@@ -133,7 +133,7 @@ test('a reply is saved into a .env file without reaching the conversation', asyn
         key: 'STRIPE_API_KEY',
     });
 
-    expect(saved).toEqual({ text: 'Saved it to .env as STRIPE_API_KEY.', isError: false });
+    expect(saved).toEqual({ text: 'Saved the secret to .env as STRIPE_API_KEY.', isError: false });
     expect(parseEnv(await readFile(join(projectFolder, '.env'), 'utf8'))).toEqual({
         APP_NAME: 'shop',
         STRIPE_API_KEY: 'sk_live_51Hx',
@@ -178,7 +178,7 @@ test('a reply that cannot be written into a .env file is kept in a private file 
 
     expect(saved.isError).toBe(true);
     expect(saved.text).toBe(
-        `Couldn't save the secret to ${join(await realpath(projectFolder), '.env')}, so it's saved in ${join(unsavedDirectory, unsavedName)} instead.`,
+        `Couldn't save the secret to ${join(await realpath(projectFolder), '.env')}. It's been saved to ${join(unsavedDirectory, unsavedName)} instead. Copy the secret and delete the file.`,
     );
     expect(await readFile(join(unsavedDirectory, unsavedName), 'utf8')).toBe(`it's "a" \`b\``);
 });
@@ -203,6 +203,19 @@ test('a reply is still saved when the saved links cannot be updated', async () =
     const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'stripe.txt' });
     await chmod(configFolder, 0o700);
 
-    expect(saved).toEqual({ text: 'Saved it to stripe.txt.', isError: false });
+    expect(saved).toEqual({ text: 'Saved the secret to stripe.txt.', isError: false });
     expect(await readFile(join(projectFolder, 'stripe.txt'), 'utf8')).toBe('sk_live_51Hx');
+});
+
+test('a reply is not saved onto a file that already exists, and the tool asks for a key, not a flag', async () => {
+    await writeFile(join(projectFolder, 'stripe.txt'), 'keep me');
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'stripe.txt' });
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).toContain('a key');
+    expect(saved.text).not.toContain('--as');
+    expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
 });

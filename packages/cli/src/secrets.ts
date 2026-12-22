@@ -4,7 +4,6 @@ import {
     deriveSecretKey,
     encrypt,
     InvalidLinkKeyError,
-    readShareLink,
     shareLinkUrl,
     type ShareLink,
 } from '@burnpass/crypto';
@@ -12,6 +11,7 @@ import {
 import { ApiRequestError } from './burnPassClient.ts';
 import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
+import { readPastedLink, refuseLink } from './pastedLinks.ts';
 import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
 import { readPassphraseToReveal, type PassphraseToRevealSource } from './secretInput.ts';
 
@@ -54,8 +54,8 @@ export const revealSecret = async (
     destination: RevealDestination,
     { burnPass, savedLinks, terminal, unsavedTexts }: Cli,
 ): Promise<void> => {
-    const found = await burnPass.findSecret(secretId).catch(rethrowAsRevealFailure);
     await ensureDestinationIsReady(destination, terminal);
+    const found = await burnPass.findSecret(secretId).catch(rethrowAsRevealFailure);
 
     const passphrase = found.isPassphraseProtected ? await readPassphraseToReveal(passphraseSource, terminal) : '';
     const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKeyOrRefuseLink(linkKey, passphrase);
@@ -64,25 +64,27 @@ export const revealSecret = async (
         .catch(rethrowAsRevealFailure);
     const secret = await decrypt(encryptedSecret, encryptionKey).catch(() => {
         throw new CommandError(
-            "This link couldn't open the secret, and the secret is now deleted. Ask the sender for a new link.",
+            "This link appears to have been changed. The secret couldn't be opened and has been deleted. Ask the sender for a new link.",
         );
     });
 
-    await saveRevealedText(secret, destination, { terminal, unsavedTexts }).finally(() =>
+    await saveRevealedText({ kind: 'secret', text: secret }, destination, { terminal, unsavedTexts }).finally(() =>
         forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId)),
     );
 };
 
+export const SECRET_DESTROYED_MESSAGE = 'Your secret is deleted and the link no longer works.';
+
 export const destroySecret = async (
     shareLinkOrSecretId: string,
-    { burnPass, savedLinks }: BurnPassConnection,
+    { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<void> => {
-    const secretId = readSecretId(shareLinkOrSecretId);
+    const secretId = readSecretId(shareLinkOrSecretId, origin);
     const saved = await savedLinks.secrets.find(secretId);
 
     if (!saved) {
         throw new CommandError(
-            'This computer has no manage token for that secret, so it can only be destroyed from where it was shared. Opening the link also destroys it.',
+            "This computer didn't share a secret with that ID, so it can't destroy it. Destroy it where it was shared, if it hasn't already been opened or expired.",
         );
     }
 
@@ -104,20 +106,20 @@ const forgetSavedLinkIfPossible = (forget: () => Promise<void>): Promise<void> =
 const rethrowAsRevealFailure = (error: unknown): never => {
     throw error instanceof ApiRequestError && error.isGone
         ? new CommandError(
-              'That secret is gone. It was opened or destroyed, or it has expired. Ask the sender for a new link. If you never opened this one, ask them to change the password too.',
+              "This secret is no longer available. It may have expired, been opened, deleted, or the link may be wrong. Ask the sender for a new link. If you didn't open it, ask them to change the password too.",
           )
         : error;
 };
 
-const readSecretId = (shareLinkOrSecretId: string): string => {
-    if (!URL.canParse(shareLinkOrSecretId)) {
-        return shareLinkOrSecretId;
-    }
+const readSecretId = (shareLinkOrSecretId: string, origin: string): string => {
+    const pasted = readPastedLink(shareLinkOrSecretId, origin);
 
-    const shareLink = readShareLink(shareLinkOrSecretId);
-    if (!shareLink) {
-        throw new CommandError("That isn't a BurnPass share link.");
+    switch (pasted.kind) {
+        case 'shareLink':
+            return pasted.shareLink.secretId;
+        case 'id':
+            return pasted.id;
+        default:
+            throw refuseLink(pasted, origin, 'destroy');
     }
-
-    return shareLink.secretId;
 };
