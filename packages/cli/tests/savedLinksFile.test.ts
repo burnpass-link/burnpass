@@ -30,7 +30,9 @@ test.each(SHARE_AND_REQUEST)(
         const refused = await runBurnPassInTest([...args], { env: fixture.env, stdin: 'staging-db-password' });
 
         expect(refused.exitCode).toBe(1);
-        expect(refused.notices).toBe(`Can't read ${savedLinksFile()}. Rename the file and try again.`);
+        expect(refused.notices).toBe(
+            `The file ${savedLinksFile()} is damaged, so BurnPass can't read your saved links.`,
+        );
         expect(refused.output).toBe('');
         expect(fixture.burnPass.requests).toEqual([]);
     },
@@ -43,7 +45,9 @@ test.each(['', '{}', 'null', '[]', '{"secrets":{}}'])(
 
         const refused = await runBurnPassInTest(['destroy', 'abc123'], { env: fixture.env });
 
-        expect(refused.notices).toBe(`Can't read ${savedLinksFile()}. Rename the file and try again.`);
+        expect(refused.notices).toBe(
+            `The file ${savedLinksFile()} is damaged, so BurnPass can't read your saved links.`,
+        );
     },
 );
 
@@ -178,7 +182,9 @@ test.each(['cut off', 'not json'] as const)(
         const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
 
         expect(revealed.exitCode).toBe(1);
-        expect(revealed.notices).toBe('The connection dropped and the secret was lost. Ask the sender for a new link.');
+        expect(revealed.notices).toBe(
+            'The connection dropped while opening the secret, and it can only be opened once. Ask the sender for a new link.',
+        );
         expect(revealed.output).toBe('');
         expect((await readSavedLinksFile()).secrets).toEqual({});
     },
@@ -195,7 +201,7 @@ test.each(['cut off', 'not json'] as const)(
 
         expect(revealed.exitCode).toBe(1);
         expect(revealed.notices).toBe(
-            'The connection dropped and the reply was lost. Create a new request and ask them to reply again.',
+            'The connection dropped while opening the reply, and it can only be opened once. Create a new request.',
         );
         expect((await readSavedLinksFile()).secretRequests).toEqual({});
     },

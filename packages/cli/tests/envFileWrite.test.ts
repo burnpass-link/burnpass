@@ -32,7 +32,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 const { saveToFileDestination } = await import('../src/revealDestination.ts');
-const { createUnsavedTexts, OLD_ENV_FILE_PREFIX, UNSAVED_TEXT_PREFIX } = await import('../src/unsavedTexts.ts');
+const { createUnsavedTexts, UNSAVED_TEXT_PREFIX } = await import('../src/unsavedTexts.ts');
 
 const OLD_ENV_FILE = 'A=1\nB=two words\nC=3\nD=four\n';
 
@@ -68,7 +68,7 @@ const readConfigFolder = async () => {
     );
 };
 
-test('a .env file is changed and no copy of its old contents is left behind', async () => {
+test('a .env file is changed and nothing else is written', async () => {
     await saveSecret();
 
     expect(await readFile(envFile, 'utf8')).toBe(`${OLD_ENV_FILE}DB_PASSWORD=staging-db-password\n`);
@@ -87,7 +87,7 @@ test('a .env file cut short by a failed write is put back, and the secret is kep
     expect(kept[0].text).toBe('staging-db-password');
 });
 
-test('a .env file that cannot be put back says it may be damaged and where its old contents are', async () => {
+test('a .env file that cannot be put back says it may be incomplete and where the secret is', async () => {
     writes.failingPathPart = '.env';
     writes.outcomes = ['cut', 'fail'];
 
@@ -97,25 +97,12 @@ test('a .env file that cannot be put back says it may be damaged and where its o
     );
 
     const kept = await readConfigFolder();
-    const oldContents = kept.find(({ name }) => name.startsWith(OLD_ENV_FILE_PREFIX))!;
-    const secret = kept.find(({ name }) => name.startsWith(UNSAVED_TEXT_PREFIX))!;
+    expect(kept).toHaveLength(1);
     expect(failure?.message).toBe(
-        `Couldn't save the secret to ${envFile}, and the file may be damaged. Its old contents were saved to ${join(configFolder, oldContents.name)} and the secret was saved to ${join(configFolder, secret.name)}.`,
+        `Couldn't save the secret to ${envFile}, and the file may be incomplete. The secret has been saved to ${join(configFolder, kept[0].name)} instead.`,
     );
-    expect(oldContents).toMatchObject({ text: OLD_ENV_FILE, mode: 0o600 });
-    expect(secret.text).toBe('staging-db-password');
+    expect(kept[0]).toMatchObject({ text: 'staging-db-password', mode: 0o600 });
     expect(await readFile(envFile, 'utf8')).toBe('A=1\nB=two ');
-});
-
-test('a .env file is left alone when a copy of its old contents cannot be made', async () => {
-    writes.failingPathPart = OLD_ENV_FILE_PREFIX;
-    writes.outcomes = ['fail'];
-
-    await expect(saveSecret()).rejects.toThrow("Couldn't save the secret to");
-
-    const kept = await readConfigFolder();
-    expect(await readFile(envFile, 'utf8')).toBe(OLD_ENV_FILE);
-    expect(kept.map(({ name }) => name.startsWith(UNSAVED_TEXT_PREFIX))).toEqual([true]);
 });
 
 test('a .env file that did not exist is not left behind when writing it fails', async () => {
