@@ -26,7 +26,7 @@ export const PASSPHRASE_NEEDS_TERMINAL_MESSAGE =
 export const REVEAL_PASSPHRASE_NEEDS_TERMINAL_MESSAGE =
     "This secret needs a passphrase, but there's no terminal to ask in. Use --passphrase-env NAME.";
 export const PASSPHRASE_ENV_NEEDS_SHARE_LINK_MESSAGE = '--passphrase-env only works with a share link.';
-export const LINK_FROM_OTHER_SITE_MESSAGE = (origin: string): string =>
+export const describeLinkFromOtherSite = (origin: string): string =>
     `Invalid link. BurnPass links start with ${origin}/`;
 export const REQUEST_LINK_MESSAGE = 'That link is a request for a secret. Open it in a browser to reply.';
 export const INCOMPLETE_LINK_MESSAGE =

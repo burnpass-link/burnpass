@@ -7,7 +7,7 @@ import {
     describeRequestLink,
     describeWrongLink,
     INCOMPLETE_LINK_MESSAGE,
-    LINK_FROM_OTHER_SITE_MESSAGE,
+    describeLinkFromOtherSite,
     type LinkCommand,
 } from './inputMessages.ts';
 
@@ -45,7 +45,7 @@ export const readPastedLink = (pastedText: string, origin: string): PastedLink =
 export const refuseLink = (pasted: PastedLink, origin: string, command: LinkCommand): CommandError => {
     switch (pasted.kind) {
         case 'linkFromOtherSite':
-            return new CommandError(LINK_FROM_OTHER_SITE_MESSAGE(origin));
+            return new CommandError(describeLinkFromOtherSite(origin));
         case 'nothing':
             return refuseWith(describeNothingGiven(command));
         case 'notALink':
