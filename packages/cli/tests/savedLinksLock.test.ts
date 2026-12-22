@@ -31,7 +31,7 @@ let workerPath: string;
 
 beforeAll(async () => {
     const folder = await mkdtemp(join(tmpdir(), 'burnpass-worker-'));
-    for (const name of ['savedLinks', 'savedLinksLock', 'savedLinksMessages']) {
+    for (const name of ['savedLinks', 'savedLinksLock', 'savedLinksMessages', 'inputMessages']) {
         const { code } = await transformWithOxc(
             await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8'),
             `${name}.ts`,

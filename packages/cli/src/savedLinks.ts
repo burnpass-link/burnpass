@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { access, chmod, constants, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { describeUnreadableFile } from './inputMessages.ts';
 import { createFileLock } from './savedLinksLock.ts';
 import {
     describeBusySavedLinks,
@@ -109,7 +110,15 @@ export const createSavedLinks = (
         return error.code === 'ENOSPC' ? throwDiskFull() : throwUnwritable();
     };
 
+    const throwNotAFile = (): never => {
+        throw new SavedLinksFileError(describeUnreadableFile(path));
+    };
+
     const throwReadFailure = (error: NodeJS.ErrnoException): never => {
+        if (error.code === 'EISDIR') {
+            return throwNotAFile();
+        }
+
         return isPermissionError(error) ? throwUnreadable() : throwDamaged();
     };
 
@@ -136,7 +145,7 @@ export const createSavedLinks = (
     const ensureFileCanBeWritten = async (): Promise<void> => {
         const folder = dirname(path);
 
-        await mkdir(folder, { recursive: true, mode: 0o700 }).catch(throwUnwritable);
+        await mkdir(folder, { recursive: true, mode: 0o700 }).catch(throwWriteFailure);
         await access(folder, constants.W_OK | constants.X_OK).catch(throwUnwritable);
 
         if (await doesPathExist(path)) {

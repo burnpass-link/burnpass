@@ -238,3 +238,49 @@ test.each([['reveal'], ['cancel']])(
         expect(fixture.burnPass.secretRequests.has(secretRequestId)).toBe(true);
     },
 );
+
+test('a path that is too long to be a file name is refused before the secret is opened', async () => {
+    const shareLink = await fixture.shareSecret();
+
+    const refused = await runBurnPassInTest(['reveal', shareLink, '--save-to', 'a'.repeat(400)], { env: fixture.env });
+
+    expect(refused.exitCode).toBe(1);
+    expect(fixture.burnPass.revealRequests).toEqual([]);
+    expect(fixture.burnPass.secrets.size).toBe(1);
+});
+
+test('the website address is read the same whatever its capitals or leading zeros', async () => {
+    const shareLink = await fixture.shareSecret();
+    const secretId = shareLink.split('/s/')[1].split('#')[0];
+    const shouting = fixture.burnPass.origin.replace('http://', 'HTTP://').replace(/:(\d+)$/, ':0$1');
+
+    const destroyed = await runBurnPassInTest(['destroy', secretId], {
+        env: { ...fixture.env, BURNPASS_ORIGIN: shouting },
+    });
+
+    expect(destroyed.exitCode).toBe(0);
+    expect(fixture.burnPass.secrets.size).toBe(0);
+});
+
+const failShareWith = async (message: string) => {
+    vi.stubGlobal('fetch', () => {
+        throw new TypeError(message);
+    });
+
+    const failed = await runBurnPassInTest(['share'], { env: fixture.env, stdin: 'staging-db-password' });
+    vi.unstubAllGlobals();
+
+    return failed;
+};
+
+test('an unexpected error shows only its first line', async () => {
+    const failed = await failShareWith('first line\nsecond line with staging-db-password');
+
+    expect(failed.notices).toBe('Unexpected error: first line');
+});
+
+test('an unexpected error is cut to a limit', async () => {
+    const failed = await failShareWith('word '.repeat(60));
+
+    expect(failed.notices).toHaveLength('Unexpected error: '.length + 200);
+});

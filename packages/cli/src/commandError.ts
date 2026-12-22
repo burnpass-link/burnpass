@@ -12,4 +12,6 @@ export class CommandError extends Error {
     }
 }
 
-export const createCommandError = ({ cli, mcp }: AudienceMessage): CommandError => new CommandError(cli, mcp);
+export const createCommandError = (message: string | AudienceMessage): CommandError => {
+    return typeof message === 'string' ? new CommandError(message) : new CommandError(message.cli, message.mcp);
+};

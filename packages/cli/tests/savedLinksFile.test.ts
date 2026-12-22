@@ -294,12 +294,12 @@ test('a saved links file nobody may read says it is a permissions problem, not d
     );
 });
 
-test('a saved links file that is really a folder is called damaged', async () => {
+test('a saved links file that is really a folder is not called damaged', async () => {
     await mkdir(savedLinksFile(), { recursive: true });
 
     const refused = await runBurnPassInTest(['destroy', 'abc123'], { env: fixture.env });
 
-    expect(refused.notices).toBe(`The file ${savedLinksFile()} is damaged, so BurnPass can't read your saved links.`);
+    expect(refused.notices).toBe(`Can't read ${savedLinksFile()}.`);
 });
 
 test('a saved links file that is a link keeps being a link and the file it points to is updated', async () => {

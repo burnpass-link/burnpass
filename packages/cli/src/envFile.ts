@@ -22,16 +22,7 @@ const readEnvFileContents = (path: string): Promise<string | null> =>
 
 export const saveToEnvFile = async (path: string, key: string, revealedText: string): Promise<void> => {
     const existingContents = await readEnvFileContents(path);
-    const envFileContents = existingContents ?? '';
-    const lines = envFileContents === '' ? [] : envFileContents.replace(/\n$/, '').split('\n');
-    const assignment = formatEnvAssignment(key, revealedText);
-    const keyAssignmentPattern = new RegExp(`^\\s*(export\\s+)?${escapeRegExp(key)}\\s*=`);
-    const hasKey = lines.some((line) => keyAssignmentPattern.test(line));
-    const updatedLines = hasKey
-        ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
-        : [...lines, assignment];
-
-    const updatedContents = `${updatedLines.join('\n')}\n`;
+    const updatedContents = buildEnvFileContents(existingContents ?? '', key, revealedText);
 
     if (existingContents === null) {
         await writeFile(path, updatedContents, { mode: 0o600 }).catch(async (error: unknown) => {
@@ -50,6 +41,18 @@ export const saveToEnvFile = async (path: string, key: string, revealedText: str
 
         throw isUnchanged ? error : new EnvFileIncompleteError(path);
     });
+};
+
+export const buildEnvFileContents = (existingContents: string, key: string, revealedText: string): string => {
+    const lines = existingContents === '' ? [] : existingContents.replace(/\n$/, '').split('\n');
+    const assignment = formatEnvAssignment(key, revealedText);
+    const keyAssignmentPattern = new RegExp(`^\\s*(export\\s+)?${escapeRegExp(key)}\\s*=`);
+    const hasKey = lines.some((line) => keyAssignmentPattern.test(line));
+    const updatedLines = hasKey
+        ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
+        : [...lines, assignment];
+
+    return `${updatedLines.join('\n')}\n`;
 };
 
 const MAX_LINKS_TO_FOLLOW = 10;

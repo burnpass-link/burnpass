@@ -9,12 +9,13 @@ import {
 } from '@burnpass/crypto';
 
 import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
-import { CommandError } from './commandError.ts';
+import { CommandError, createCommandError } from './commandError.ts';
 import { type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
 import { describeNoSecretFound } from './inputMessages.ts';
 import {
     CHANGED_LINK_MESSAGE,
+    describeDestroyConnectionClosed,
     describeSecretAlreadyGone,
     describeSecretConnectionClosed,
     SECRET_CUT_OFF_MESSAGE,
@@ -108,6 +109,10 @@ export const destroySecret = async (
     }
 
     await burnPass.destroySecret(secretId, saved.manageToken).catch((error: unknown) => {
+        if (error instanceof ConnectionClosedBeforeAnswerError) {
+            throw createCommandError(describeDestroyConnectionClosed(error.host));
+        }
+
         throw error instanceof ApiRequestError && error.isGone
             ? new CommandError(describeSecretAlreadyGone(secretId))
             : error;
