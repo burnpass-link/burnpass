@@ -1,4 +1,4 @@
-import { access, constants, lstat, rm, stat, writeFile } from 'node:fs/promises';
+import { access, constants, lstat, open, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { CommandError, createCommandError, type AudienceMessage } from './commandError.ts';
@@ -248,16 +248,21 @@ const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
     });
 };
 
-const saveToFile = async (path: string, revealedText: string, guard: PathGuard | undefined): Promise<void> => {
-    const save = guard
-        ? saveToCheckedFile(path, revealedText, guard)
-        : writeFile(path, revealedText, { mode: 0o600, flag: 'wx' }).catch(async (error: NodeJS.ErrnoException) => {
-              if (error.code !== 'EEXIST') {
-                  await rm(path, { force: true }).catch(() => undefined);
-              }
+const createFileWithText = async (path: string, text: string): Promise<void> => {
+    const createdFile = await open(path, 'wx', 0o600);
 
-              throw error;
-          });
+    try {
+        await createdFile.writeFile(text).catch(async (error: unknown) => {
+            await rm(path, { force: true }).catch(() => undefined);
+            throw error;
+        });
+    } finally {
+        await createdFile.close();
+    }
+};
+
+const saveToFile = async (path: string, revealedText: string, guard: PathGuard | undefined): Promise<void> => {
+    const save = guard ? saveToCheckedFile(path, revealedText, guard) : createFileWithText(path, revealedText);
 
     await save.catch((error: NodeJS.ErrnoException) => {
         throw error.code === 'EEXIST' ? new ExistingFileError(path) : error;
