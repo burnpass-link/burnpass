@@ -54,8 +54,6 @@ With no --save-to, reveal copies to your clipboard and clears it after ${CLIPBOA
 burnpass mcp runs a local MCP server for AI tools. It only reads and writes files inside --folder, which defaults to the current folder.
 Set BURNPASS_ORIGIN to use another BurnPass server.`;
 
-type OptionTypes = Record<string, { type: 'string' | 'boolean' }>;
-
 const REVEAL_OPTIONS = {
     'save-to': { type: 'string' },
     as: { type: 'string' },
@@ -162,10 +160,7 @@ const runRequest: Command = async (args, terminal) => {
 };
 
 const runReveal: Command = async (args, terminal) => {
-    const { values: options, positionals } = parseOptions(
-        readDashedIdsAfterTheOptions(args, REVEAL_OPTIONS),
-        REVEAL_OPTIONS,
-    );
+    const { values: options, positionals } = parseOptions(args, REVEAL_OPTIONS, { hasDashedIds: true });
     const text = readSingleArgument(positionals, REVEAL_ARGUMENT_MESSAGES);
     const destination = readRevealDestination(options);
     const passphraseEnv = options['passphrase-env'];
@@ -231,7 +226,7 @@ const runCommand = async (commandName: string, commandArgs: string[], terminal: 
     await command(commandArgs, terminal);
 };
 
-const readDashedIdsAfterTheOptions = (args: string[], knownOptions: OptionTypes): string[] => {
+const readDashedIdsAfterTheOptions = (args: string[], knownOptions: ParseArgsOptionsConfig): string[] => {
     if (args.includes('--')) {
         return args;
     }
@@ -246,7 +241,7 @@ const readDashedIdsAfterTheOptions = (args: string[], knownOptions: OptionTypes)
     ];
 };
 
-const isLongOptionWaitingForValue = (arg: string | undefined, knownOptions: OptionTypes): boolean => {
+const isLongOptionWaitingForValue = (arg: string | undefined, knownOptions: ParseArgsOptionsConfig): boolean => {
     const name = arg === undefined ? null : readLongOptionName(arg);
 
     return name !== null && knownOptions[name]?.type === 'string' && !arg?.includes('=');
@@ -255,11 +250,15 @@ const isLongOptionWaitingForValue = (arg: string | undefined, knownOptions: Opti
 const parseOptions = <Options extends ParseArgsOptionsConfig>(
     args: string[],
     options: Options,
-    { mayBeEmpty = [] }: { mayBeEmpty?: string[] } = {},
+    { mayBeEmpty = [], hasDashedIds = false }: { mayBeEmpty?: string[]; hasDashedIds?: boolean } = {},
 ) => {
     refuseUnusableOptionValues(args, options, mayBeEmpty);
 
-    return parseArgs({ args, allowPositionals: true, options });
+    return parseArgs({
+        args: hasDashedIds ? readDashedIdsAfterTheOptions(args, options) : args,
+        allowPositionals: true,
+        options,
+    });
 };
 
 const refuseUnusableOptionValues = (
@@ -279,7 +278,7 @@ const refuseUnusableOptionValues = (
 
         const isValueInline = args[index].includes('=');
         const value = isValueInline ? args[index].slice(args[index].indexOf('=') + 1) : args[index + 1];
-        const isValueMissing = value === undefined || (!isValueInline && isKnownOption(value, options));
+        const isValueMissing = value === undefined || (!isValueInline && isOptionOrStop(value, options));
 
         if (isValueMissing) {
             throw new CommandError(`--${name} needs a value after it. ${HELP_HINT}`);
@@ -307,10 +306,10 @@ const readStringOptionName = (arg: string, options: ParseArgsOptionsConfig): str
     return name !== null && options[name]?.type === 'string' ? name : null;
 };
 
-const isKnownOption = (arg: string, options: ParseArgsOptionsConfig): boolean => {
+const isOptionOrStop = (arg: string, options: ParseArgsOptionsConfig): boolean => {
     const name = readLongOptionName(arg);
 
-    return name !== null && name in options;
+    return arg === '--' || (name !== null && name in options);
 };
 
 const isDashedWord = (arg: string): boolean => arg.startsWith('-') && arg !== '-';

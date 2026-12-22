@@ -1,5 +1,5 @@
-import { access, constants, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { access, constants, lstat, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 
 import { CommandError, type Cli } from './cli.ts';
@@ -256,7 +256,7 @@ const saveToEnvFile = async (path: string, key: string, revealedText: string): P
 
     if (existingContents === null) {
         await writeFile(path, updatedContents, { mode: 0o600 }).catch(async (error: unknown) => {
-            await rm(path, { force: true }).catch(() => undefined);
+            await rm(await findFileBehindLinks(path), { force: true }).catch(() => undefined);
             throw error;
         });
         return;
@@ -270,6 +270,24 @@ const saveToEnvFile = async (path: string, key: string, revealedText: string): P
 
         throw wasPutBack ? error : new EnvFileIncompleteError(path);
     });
+};
+
+const MAX_LINKS_TO_FOLLOW = 10;
+
+const findFileBehindLinks = async (path: string): Promise<string> => {
+    let current = path;
+
+    for (let followed = 0; followed < MAX_LINKS_TO_FOLLOW; followed++) {
+        const found = await lstat(current).catch(() => null);
+
+        if (!found?.isSymbolicLink()) {
+            return current;
+        }
+
+        current = resolve(dirname(current), await readlink(current));
+    }
+
+    return current;
 };
 
 const formatEnvAssignment = (key: string, revealedText: string): string => {

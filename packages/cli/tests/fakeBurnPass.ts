@@ -33,7 +33,7 @@ const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | unde
     return secret.key_check !== sentKeyCheck;
 };
 
-export type RevealAnswer = 'intact' | 'cut off' | 'not json' | 'closed';
+export type RevealAnswer = 'intact' | 'cut off' | 'not json' | 'closed' | 'missing fields';
 
 export const startFakeBurnPass = async (ids: string[] = []) => {
     const secrets = new Map<string, StoredFakeSecret>();
@@ -62,6 +62,8 @@ export const startFakeBurnPass = async (ids: string[] = []) => {
         if (behaviour.revealAnswer === 'not json') {
             response.writeHead(200, { 'Content-Type': 'application/json' });
             response.end('<html>Bad gateway</html>');
+        } else if (behaviour.revealAnswer === 'missing fields') {
+            respond(response, 200, {});
         } else if (behaviour.revealAnswer === 'closed') {
             response.destroy();
         } else if (behaviour.revealAnswer === 'cut off') {

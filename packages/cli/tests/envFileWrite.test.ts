@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
@@ -167,4 +167,41 @@ test('an opened secret that could not be kept after a clean put-back gets the pl
     await expect(saveSecret()).rejects.toThrow(
         "The secret was opened but couldn't be saved. Ask the sender for a new link.",
     );
+});
+
+test('a .env link to a folder that does not exist is left in place when writing fails', async () => {
+    const linkedEnvFile = join(workDirectory, 'linked', '.env');
+    await mkdir(join(workDirectory, 'linked'));
+    await symlink(join(workDirectory, 'missing-folder', 'shared.env'), linkedEnvFile);
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'secret', text: 'staging-db-password' },
+            { kind: 'envFile', path: linkedEnvFile, key: 'DB_PASSWORD' },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow("Couldn't save the secret to");
+
+    expect((await lstat(linkedEnvFile)).isSymbolicLink()).toBe(true);
+});
+
+test('a file made behind a .env link is removed when writing it fails, and the link stays', async () => {
+    const linkedEnvFile = join(workDirectory, 'linked', '.env');
+    const targetFile = join(workDirectory, 'shared', 'shared.env');
+    await mkdir(join(workDirectory, 'linked'));
+    await mkdir(join(workDirectory, 'shared'));
+    await symlink(targetFile, linkedEnvFile);
+    writes.failingPathPart = 'linked';
+    writes.outcomes = ['cut'];
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'secret', text: 'staging-db-password' },
+            { kind: 'envFile', path: linkedEnvFile, key: 'DB_PASSWORD' },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow("Couldn't save the secret to");
+
+    expect((await lstat(linkedEnvFile)).isSymbolicLink()).toBe(true);
+    expect(await stat(targetFile).catch(() => null)).toBeNull();
 });

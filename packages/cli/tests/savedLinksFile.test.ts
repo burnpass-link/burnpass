@@ -236,7 +236,8 @@ test('eight secrets shared at the same time are all kept', async () => {
 });
 
 test('a lock left behind by a run that crashed does not block saving', async () => {
-    await mkdir(`${savedLinksFile()}.lock`, { recursive: true });
+    await mkdir(configFolder(), { recursive: true });
+    await writeFile(`${savedLinksFile()}.lock`, 'a run that crashed');
     const aMinuteAgo = new Date(Date.now() - 60_000);
     await utimes(`${savedLinksFile()}.lock`, aMinuteAgo, aMinuteAgo);
 
@@ -247,8 +248,9 @@ test('a lock left behind by a run that crashed does not block saving', async () 
 });
 
 test('a lock held by a run that is still working makes the next run wait for it', async () => {
-    await mkdir(`${savedLinksFile()}.lock`, { recursive: true });
-    const release = setTimeout(() => void rm(`${savedLinksFile()}.lock`, { recursive: true }), 300);
+    await mkdir(configFolder(), { recursive: true });
+    await writeFile(`${savedLinksFile()}.lock`, 'a run that is still working');
+    const release = setTimeout(() => void rm(`${savedLinksFile()}.lock`, { force: true }), 300);
     const startedAt = Date.now();
 
     const requested = await runBurnPassInTest(['request', 'Stripe API key'], { env: fixture.env });
@@ -345,4 +347,27 @@ test('a server that refuses the reveal connection is still reported as unreachab
     const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
 
     expect(revealed.notices).toContain(`Couldn't reach ${new URL(fixture.burnPass.origin).host}.`);
+});
+
+test.each(['cut off', 'closed', 'not json', 'missing fields'] as const)(
+    'a secret answered with %s is never opened, and the secret reveal request is the only one sent',
+    async (revealAnswer) => {
+        const shareLink = await fixture.shareSecret();
+        fixture.burnPass.behaviour.revealAnswer = revealAnswer;
+
+        const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
+
+        expect(revealed.exitCode).toBe(1);
+        expect(revealed.output).toBe('');
+        expect(fixture.burnPass.revealRequests).toHaveLength(1);
+    },
+);
+
+test('a 200 answer with fields missing is reported as cut off', async () => {
+    const shareLink = await fixture.shareSecret();
+    fixture.burnPass.behaviour.revealAnswer = 'missing fields';
+
+    const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
+
+    expect(revealed.notices).toContain("The server's response was cut off before the full secret arrived.");
 });

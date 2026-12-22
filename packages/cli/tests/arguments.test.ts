@@ -36,6 +36,12 @@ test.each([
     [['mcp', 'extra'], "mcp doesn't take anything after it."],
     [['share', '--env', '--file', '.env'], '--env needs a value after it.'],
     [['reveal', 'abc123', '--save-to', '--print'], '--save-to needs a value after it.'],
+    [['reveal', 'abc123', '--save-to'], '--save-to needs a value after it.'],
+    [['reveal', 'abc123', '--as'], '--as needs a value after it.'],
+    [['reveal', 'abc123', '--passphrase-env'], '--passphrase-env needs a value after it.'],
+    [['reveal', 'abc123', '--save-to', '--'], '--save-to needs a value after it.'],
+    [['reveal', '-Xk29abQ_9tLm3vW8ZcP4n', '--save-to'], '--save-to needs a value after it.'],
+    [['reveal', '-Xk29abQ_9tLm3vW8ZcP4n', '--as'], '--as needs a value after it.'],
     [['reveal', 'abc123', '--as', '-X'], "--as can't take a value that starts with a dash. Write --as=-X instead."],
     [
         ['reveal', 'abc123', '--save-to', '-x'],
@@ -89,4 +95,10 @@ test('a passphrase typed after share --passphrase is never repeated', async () =
     const refused = await runBurnPassInTest(['share', '--passphrase', 'correct-horse-battery'], { env: fixture.env });
 
     expect(refused.notices).not.toContain('correct-horse-battery');
+});
+
+test('an option-looking word after -- is the link or id, not an option that needs a value', async () => {
+    const refused = await runBurnPassInTest(['reveal', '--', '--save-to'], { env: fixture.env });
+
+    expect(refused.notices).toContain("This computer didn't make a request with that ID.");
 });
