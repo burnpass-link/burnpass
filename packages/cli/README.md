@@ -107,7 +107,7 @@ Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or u
 
 `reveal` checks where the secret will be saved before it opens anything. If saving or copying still fails after the secret is open, the secret is kept in a new file in the same folder, readable only by you, and the message says where. Delete that file once you've moved the secret.
 
-When `--save-to` adds a key to an existing `.env` file, the old contents are first copied to a private file in the same folder, and the copy is deleted once the write works. If the write fails, the file is put back. Only if that fails too does the message tell you where the copy is.
+When `--save-to` adds a key to an existing `.env` file and the write fails, the file is put back as it was and the secret is kept in a private file. Only if putting it back fails too does the message say the `.env` file may be incomplete.
 
 Set `BURNPASS_ORIGIN` to point the CLI at another BurnPass server.
 

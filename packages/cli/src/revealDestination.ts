@@ -23,11 +23,7 @@ export class ExistingFileError extends CommandError {
 
 class UnquotableEnvValueError extends Error {}
 
-class EnvFileDamagedError extends Error {
-    constructor(readonly oldContentsPath: string) {
-        super('The .env file may be damaged.');
-    }
-}
+class EnvFileIncompleteError extends Error {}
 
 export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | FileDestination;
 
@@ -110,7 +106,7 @@ export const saveToFileDestination = async (
 ): Promise<void> => {
     await keepTextWhenSavingFails(
         revealed,
-        () => writeToFileDestination(revealed.text, destination, unsavedTexts),
+        () => writeToFileDestination(revealed.text, destination),
         (keptPath, failure) => describeFileSaveFailure(destination.path, keptPath, failure),
         unsavedTexts,
     );
@@ -125,22 +121,18 @@ export const describeSavedFile = (destination: FileDestination): string => {
     }
 };
 
-const writeToFileDestination = async (
-    revealedText: string,
-    destination: FileDestination,
-    unsavedTexts: UnsavedTexts,
-): Promise<void> => {
+const writeToFileDestination = async (revealedText: string, destination: FileDestination): Promise<void> => {
     switch (destination.kind) {
         case 'file':
             return saveToFile(destination.path, revealedText);
         case 'envFile':
-            return saveToEnvFile(destination.path, destination.key, revealedText, unsavedTexts);
+            return saveToEnvFile(destination.path, destination.key, revealedText);
     }
 };
 
 const describeFileSaveFailure = (path: string, keptPath: string, failure: unknown): string => {
-    if (failure instanceof EnvFileDamagedError) {
-        return `Couldn't save the secret to ${path}, and the file may be damaged. Its old contents were saved to ${failure.oldContentsPath} and the secret was saved to ${keptPath}.`;
+    if (failure instanceof EnvFileIncompleteError) {
+        return `Couldn't save the secret to ${path}, and the file may be incomplete. The secret has been saved to ${keptPath} instead.`;
     }
 
     return `Couldn't save the secret to ${path}. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`;
@@ -232,12 +224,7 @@ const saveToFile = async (path: string, revealedText: string): Promise<void> => 
     });
 };
 
-const saveToEnvFile = async (
-    path: string,
-    key: string,
-    revealedText: string,
-    unsavedTexts: UnsavedTexts,
-): Promise<void> => {
+const saveToEnvFile = async (path: string, key: string, revealedText: string): Promise<void> => {
     const existingContents = await readEnvFileContents(path);
     const envFileContents = existingContents ?? '';
     const lines = envFileContents === '' ? [] : envFileContents.replace(/\n$/, '').split('\n');
@@ -258,31 +245,14 @@ const saveToEnvFile = async (
         return;
     }
 
-    await replaceEnvFileContents(path, updatedContents, existingContents, unsavedTexts);
-};
-
-const replaceEnvFileContents = async (
-    path: string,
-    updatedContents: string,
-    oldContents: string,
-    unsavedTexts: UnsavedTexts,
-): Promise<void> => {
-    const oldContentsPath = await unsavedTexts.keepOldEnvFile(oldContents);
-
     await writeFile(path, updatedContents, { mode: 0o600 }).catch(async (error: unknown) => {
-        const wasPutBack = await writeFile(path, oldContents).then(
+        const wasPutBack = await writeFile(path, existingContents).then(
             () => true,
             () => false,
         );
 
-        if (!wasPutBack) {
-            throw new EnvFileDamagedError(oldContentsPath);
-        }
-
-        await unsavedTexts.deleteKeptFile(oldContentsPath).catch(() => undefined);
-        throw error;
+        throw wasPutBack ? error : new EnvFileIncompleteError();
     });
-    await unsavedTexts.deleteKeptFile(oldContentsPath).catch(() => undefined);
 };
 
 const formatEnvAssignment = (key: string, revealedText: string): string => {

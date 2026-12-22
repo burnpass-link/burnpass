@@ -71,7 +71,7 @@ export const SECRET_REQUEST_CANCELLED_MESSAGE = 'Cancelled the request. Nobody c
 type ReplySource = Extract<PastedLink, { kind: 'replyLink' | 'id' }>;
 
 const REPLY_LOST_IN_TRANSIT_MESSAGE =
-    'The connection dropped and the reply was lost. Create a new request and ask them to reply again.';
+    'The connection dropped while opening the reply, and it can only be opened once. Create a new request.';
 const NO_REQUEST_TO_OPEN_MESSAGE =
     "This computer didn't make a request with that ID. Run this on the computer that ran burnpass request, or use the link you were sent.";
 const NO_REQUEST_TO_CANCEL_MESSAGE =

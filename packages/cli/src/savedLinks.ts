@@ -77,7 +77,7 @@ export const createSavedLinks = (path: string) => {
     const lockPath = `${path}.lock`;
 
     const throwUnreadable = (): never => {
-        throw new SavedLinksFileError(`Can't read ${path}. Rename the file and try again.`);
+        throw new SavedLinksFileError(`The file ${path} is damaged, so BurnPass can't read your saved links.`);
     };
 
     const throwUnwritable = (): never => {

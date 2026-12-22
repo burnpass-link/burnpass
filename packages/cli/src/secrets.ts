@@ -87,7 +87,8 @@ export const revealSecret = async (
     );
 };
 
-const SECRET_LOST_IN_TRANSIT_MESSAGE = 'The connection dropped and the secret was lost. Ask the sender for a new link.';
+const SECRET_LOST_IN_TRANSIT_MESSAGE =
+    'The connection dropped while opening the secret, and it can only be opened once. Ask the sender for a new link.';
 
 export const SECRET_DESTROYED_MESSAGE = 'Your secret is deleted and the link no longer works.';
 
