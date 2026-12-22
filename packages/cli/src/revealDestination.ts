@@ -1,9 +1,9 @@
-import { access, constants, lstat, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { parseEnv } from 'node:util';
+import { access, constants, stat, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 import { CommandError, refuseWith } from './commandError.ts';
 import { type Cli } from './cli.ts';
+import { EnvFileIncompleteError, saveToEnvFile } from './envFile.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import {
     describeExistingFile,
@@ -41,17 +41,8 @@ export class ExistingFileError extends CommandError {
     }
 }
 
-class UnquotableEnvValueError extends Error {}
-
-class EnvFileIncompleteError extends Error {
-    constructor(readonly path: string) {
-        super('The .env file may be incomplete.');
-    }
-}
-
 export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | FileDestination;
 
-const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export const readFileDestination = (path: string, key: string | undefined): FileDestination => {
@@ -233,90 +224,8 @@ const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
     });
 };
 
-const readEnvFileContents = (path: string): Promise<string | null> =>
-    readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') {
-            return null;
-        }
-
-        throw error;
-    });
-
 const saveToFile = async (path: string, revealedText: string): Promise<void> => {
     await writeFile(path, revealedText, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
         throw error.code === 'EEXIST' ? new ExistingFileError(path) : error;
     });
-};
-
-const saveToEnvFile = async (path: string, key: string, revealedText: string): Promise<void> => {
-    const existingContents = await readEnvFileContents(path);
-    const envFileContents = existingContents ?? '';
-    const lines = envFileContents === '' ? [] : envFileContents.replace(/\n$/, '').split('\n');
-    const assignment = formatEnvAssignment(key, revealedText);
-    const keyAssignmentPattern = new RegExp(`^\\s*(export\\s+)?${escapeRegExp(key)}\\s*=`);
-    const hasKey = lines.some((line) => keyAssignmentPattern.test(line));
-    const updatedLines = hasKey
-        ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
-        : [...lines, assignment];
-
-    const updatedContents = `${updatedLines.join('\n')}\n`;
-
-    if (existingContents === null) {
-        await writeFile(path, updatedContents, { mode: 0o600 }).catch(async (error: unknown) => {
-            await rm(await findFileBehindLinks(path), { force: true }).catch(() => undefined);
-            throw error;
-        });
-        return;
-    }
-
-    await writeFile(path, updatedContents, { mode: 0o600 }).catch(async (error: unknown) => {
-        const wasPutBack = await writeFile(path, existingContents).then(
-            () => true,
-            () => false,
-        );
-        const isUnchanged = wasPutBack || (await readEnvFileContents(path).catch(() => null)) === existingContents;
-
-        throw isUnchanged ? error : new EnvFileIncompleteError(path);
-    });
-};
-
-const MAX_LINKS_TO_FOLLOW = 10;
-
-const findFileBehindLinks = async (path: string): Promise<string> => {
-    let current = path;
-
-    for (let followed = 0; followed < MAX_LINKS_TO_FOLLOW; followed++) {
-        const found = await lstat(current).catch(() => null);
-
-        if (!found?.isSymbolicLink()) {
-            return current;
-        }
-
-        current = resolve(dirname(current), await readlink(current));
-    }
-
-    return current;
-};
-
-const formatEnvAssignment = (key: string, revealedText: string): string => {
-    const isPlain = PLAIN_ENV_VALUE_PATTERN.test(revealedText);
-    const quotedTexts = [
-        ...(isPlain ? [revealedText] : []),
-        `'${revealedText}'`,
-        `"${revealedText.replace(/\n/g, '\\n')}"`,
-        `\`${revealedText}\``,
-    ];
-    const assignment = quotedTexts
-        .map((quotedText) => `${key}=${quotedText}`)
-        .find((candidate) => parseEnv(candidate)[key] === revealedText);
-
-    if (!assignment) {
-        throw new UnquotableEnvValueError();
-    }
-
-    return assignment;
-};
-
-const escapeRegExp = (text: string): string => {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 };
