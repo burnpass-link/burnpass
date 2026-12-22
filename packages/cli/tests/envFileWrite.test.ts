@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 
-const writes = vi.hoisted(() => ({ outcomes: [] as ('cut' | 'fail' | 'ok')[], failingPathPart: '' }));
+const writes = vi.hoisted(() => ({
+    outcomes: [] as ('cut' | 'fail' | 'ok')[],
+    failingPathPart: '',
+    isKeepingTextFailing: false,
+}));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
     const original = await importOriginal<typeof import('node:fs/promises')>();
@@ -11,6 +15,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     return {
         ...original,
         writeFile: async (path: string, contents: string, options?: object) => {
+            const isKeepingText = writes.isKeepingTextFailing && String(path).includes('unsaved-secret-');
+
+            if (isKeepingText) {
+                throw new Error('The disk stopped working.');
+            }
+
             const isFailing = writes.failingPathPart !== '' && String(path).includes(writes.failingPathPart);
 
             if (!isFailing) {
@@ -46,6 +56,7 @@ beforeEach(async () => {
     configFolder = join(workDirectory, 'config', 'burnpass');
     writes.outcomes = [];
     writes.failingPathPart = '';
+    writes.isKeepingTextFailing = false;
     await writeFile(envFile, OLD_ENV_FILE);
 });
 
@@ -99,7 +110,7 @@ test('a .env file that cannot be put back says it may be incomplete and where th
     const kept = await readConfigFolder();
     expect(kept).toHaveLength(1);
     expect(failure?.message).toBe(
-        `Couldn't save the secret to ${envFile}, and the file may be incomplete. The secret has been saved to ${join(configFolder, kept[0].name)} instead.`,
+        `Couldn't save the secret to ${envFile}, and the file may be incomplete. The secret has been saved to ${join(configFolder, kept[0].name)} instead. Copy it, then delete ${join(configFolder, kept[0].name)}.`,
     );
     expect(kept[0]).toMatchObject({ text: 'staging-db-password', mode: 0o600 });
     expect(await readFile(envFile, 'utf8')).toBe('A=1\nB=two ');
@@ -120,4 +131,40 @@ test('a .env file that did not exist is not left behind when writing it fails', 
     ).rejects.toThrow("Couldn't save the secret to");
 
     expect(await stat(newEnvFile).catch(() => null)).toBeNull();
+});
+
+test('an opened secret says the .env file may be incomplete when it could not be kept either', async () => {
+    writes.failingPathPart = '.env';
+    writes.outcomes = ['cut', 'fail'];
+    writes.isKeepingTextFailing = true;
+
+    await expect(saveSecret()).rejects.toThrow(
+        `The secret was opened but couldn't be saved, and ${envFile} may be incomplete. Ask the sender for a new link.`,
+    );
+});
+
+test('an opened reply says the .env file may be incomplete when it could not be kept either', async () => {
+    writes.failingPathPart = '.env';
+    writes.outcomes = ['cut', 'fail'];
+    writes.isKeepingTextFailing = true;
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'reply', text: 'sk_live_51Hx' },
+            { kind: 'envFile', path: envFile, key: 'STRIPE_API_KEY' },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow(
+        `The reply was opened but couldn't be saved, and ${envFile} may be incomplete. Create a new request and ask them to reply again.`,
+    );
+});
+
+test('an opened secret that could not be kept after a clean put-back gets the plain lost message', async () => {
+    writes.failingPathPart = '.env';
+    writes.outcomes = ['cut', 'ok'];
+    writes.isKeepingTextFailing = true;
+
+    await expect(saveSecret()).rejects.toThrow(
+        "The secret was opened but couldn't be saved. Ask the sender for a new link.",
+    );
 });

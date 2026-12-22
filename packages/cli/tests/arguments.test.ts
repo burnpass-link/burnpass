@@ -36,8 +36,19 @@ test.each([
     [['mcp', 'extra'], "mcp doesn't take anything after it."],
     [['share', '--env', '--file', '.env'], '--env needs a value after it.'],
     [['reveal', 'abc123', '--save-to', '--print'], '--save-to needs a value after it.'],
-    [['reveal', 'abc123', '--as', '-X'], '--as needs a value after it.'],
-    [['reveal', 'abc123', '--save-to', '-x'], '--save-to needs a value after it.'],
+    [['reveal', 'abc123', '--as', '-X'], "--as can't take a value that starts with a dash. Write --as=-X instead."],
+    [
+        ['reveal', 'abc123', '--save-to', '-x'],
+        "--save-to can't take a value that starts with a dash. Write --save-to=-x instead.",
+    ],
+    [
+        ['request', 'Stripe API key', '--name', '-Bob'],
+        "--name can't take a value that starts with a dash. Write --name=-Bob instead.",
+    ],
+    [
+        ['share', '--passphrase', 'correct horse'],
+        "share doesn't take anything after it. --passphrase asks for the passphrase when you run it. Use --passphrase-env NAME to read it from an environment variable.",
+    ],
     [['reveal', '--print=yes', 'abc123'], "--print doesn't take a value."],
 ])('%j explains what is wrong with the arguments', async (args, expectedNotice) => {
     const refused = await runBurnPassInTest(args, { env: fixture.env });
@@ -53,17 +64,29 @@ test.each([
     [['share', '--file='], '--file'],
     [['share', '--expires', ''], '--expires'],
     [['share', '--env', 'HOME', '--passphrase-env', ''], '--passphrase-env'],
-    [['request', 'Stripe API key', '--name', ''], '--name'],
     [['request', 'Stripe API key', '--expires='], '--expires'],
     [['reveal', 'abc123', '--save-to', ''], '--save-to'],
     [['reveal', 'abc123', '--save-to='], '--save-to'],
     [['reveal', 'abc123', '--save-to', 'x', '--as', ''], '--as'],
     [['reveal', 'abc123', '--passphrase-env', ''], '--passphrase-env'],
     [['mcp', '--folder', ''], '--folder'],
-])('%j is refused because %s has no value, before anything is sent', async (args, optionName) => {
+])('%j is refused because %s is empty, before anything is sent', async (args, optionName) => {
     const refused = await runBurnPassInTest(args, { env: fixture.env, stdin: 'staging-db-password' });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toBe(`${optionName} needs a value after it. Run burnpass help to see the options.`);
+    expect(refused.notices).toBe(`${optionName} is empty. It needs a value. Run burnpass help to see the options.`);
     expect(fixture.burnPass.requests).toEqual([]);
+});
+
+test.each([['--name', ''], ['--name=']])('request %s is the same as giving no name', async (...nameArguments) => {
+    const requested = await runBurnPassInTest(['request', 'Stripe API key', ...nameArguments], { env: fixture.env });
+
+    expect(requested.exitCode).toBe(0);
+    expect([...fixture.burnPass.secretRequests.values()][0].requester_name_ciphertext).toBe('');
+});
+
+test('a passphrase typed after share --passphrase is never repeated', async () => {
+    const refused = await runBurnPassInTest(['share', '--passphrase', 'correct-horse-battery'], { env: fixture.env });
+
+    expect(refused.notices).not.toContain('correct-horse-battery');
 });
