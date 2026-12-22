@@ -12,6 +12,7 @@
     "license": "MIT",
     "keywords": ["secrets", "passwords", "api-keys", "env", "one-time-link", "encryption"],
     "privacyPolicyUrl": "https://burnpass.link/privacy",
+    "termsOfServiceUrl": "https://burnpass.link/terms",
     "supportUrl": "https://github.com/burnpass-link/burnpass/issues",
     "documentationUrl": "https://github.com/burnpass-link/burnpass/tree/main/plugins/burnpass"
 }
