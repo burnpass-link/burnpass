@@ -3,6 +3,7 @@
         "linkKey": "ycciiMbzVJvL1soQjfph11iF4eBfwskh3DoW9auJtnI",
         "passphrase": "",
         "passphraseProof": "",
+        "keyCheck": "EGuXkZqqJ06OURIQx_EaSH-2gidULj_wSkjZlijT530",
         "plaintext": "vector-secret-without-passphrase",
         "encrypted": {
             "ciphertext": "q5MXYkhifqTffZs7jBHucVfhqC8Oz5dz_LKNMEISXb7B5-k1bc9V2cFvlrfYROJv",
@@ -13,6 +14,7 @@
         "linkKey": "BufwodDQGTKSg5BY-XMPiV_7IHUeX14apGH0ElSH2wc",
         "passphrase": "correct horse battery staple",
         "passphraseProof": "93y-n7qIvfB0KSB80fpXKBuN9lrEwM2YVpiRIUG7H8k",
+        "keyCheck": "fGs97RAG4OQbVCYEsKXCSVz6kqegwW2vwUX9UzziWI0",
         "plaintext": "vector-secret-with-passphrase",
         "encrypted": {
             "ciphertext": "RwcYyFqzshhK96Abs-Jxc2ffxtQm96xQUdXyn_FiExkfjNsuTkPIYbndxear",

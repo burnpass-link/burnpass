@@ -1,10 +1,27 @@
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
-import { CommandError } from './cli.ts';
+import { readCheckedFile, type PathGuard } from './checkedFile.ts';
+import { CommandError, createCommandError } from './commandError.ts';
+import {
+    describeEmptyVariable,
+    describeFileNotFound,
+    describeKeyNotFound,
+    describeUnreadableFile,
+    describeUnsetVariable,
+    EMPTY_PASSPHRASE_MESSAGE,
+    EMPTY_SECRET_MESSAGE,
+    EMPTY_SHARE_KEY_MESSAGE,
+    PASSPHRASE_NEEDS_TERMINAL_MESSAGE,
+    PASSPHRASES_DIFFER_MESSAGE,
+    REVEAL_PASSPHRASE_NEEDS_TERMINAL_MESSAGE,
+} from './inputMessages.ts';
 import type { Terminal } from './terminal.ts';
 
-export type SecretFileSource = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
+export type SecretFileSource = { guard?: PathGuard } & (
+    | { kind: 'file'; path: string }
+    | { kind: 'envFile'; path: string; key: string }
+);
 
 export type SecretSource = { kind: 'terminal' } | { kind: 'env'; name: string } | SecretFileSource;
 
@@ -25,7 +42,7 @@ export const readPassphrase = async (source: PassphraseSource, terminal: Termina
         case 'none':
             return '';
         case 'env':
-            return readEnvironmentVariable(source.name, terminal.env);
+            return readPassphraseVariable(source.name, terminal.env);
         case 'terminal':
             return askForNewPassphrase(terminal);
     }
@@ -34,7 +51,7 @@ export const readPassphrase = async (source: PassphraseSource, terminal: Termina
 export const readPassphraseToReveal = async (source: PassphraseToRevealSource, terminal: Terminal): Promise<string> => {
     switch (source.kind) {
         case 'env':
-            return readEnvironmentVariable(source.name, terminal.env);
+            return readPassphraseVariable(source.name, terminal.env);
         case 'terminal':
             return askForPassphraseToReveal(terminal);
     }
@@ -55,14 +72,16 @@ const readSecretFrom = async (source: SecretSource, terminal: Terminal): Promise
 const readSecretFileContents = async (source: SecretFileSource): Promise<string> => {
     switch (source.kind) {
         case 'file':
-            return withoutTrailingNewline(await readFileContents(source.path));
+            return withoutTrailingNewline(await readFileContents(source.path, source.guard));
         case 'envFile':
-            return readEnvFileKey(source.path, source.key);
+            return readEnvFileKey(source.path, source.key, source.guard);
     }
 };
 
-const rejectEmptySecret = (secret: string): string => {
-    if (secret === '') throw new CommandError('The secret is empty, so there is nothing to share.');
+export const rejectEmptySecret = (secret: string): string => {
+    if (secret === '') {
+        throw new CommandError(EMPTY_SECRET_MESSAGE);
+    }
 
     return secret;
 };
@@ -70,22 +89,46 @@ const rejectEmptySecret = (secret: string): string => {
 const readEnvironmentVariable = (name: string, env: NodeJS.ProcessEnv): string => {
     const variable = env[name];
 
-    if (variable === undefined) throw new CommandError(`The environment variable ${name} is not set.`);
+    if (variable === undefined) {
+        throw new CommandError(describeUnsetVariable(name));
+    }
 
     return variable;
 };
 
-const readEnvFileKey = async (path: string, key: string): Promise<string> => {
-    const variable = parseEnv(await readFileContents(path))[key];
+const readPassphraseVariable = (name: string, env: NodeJS.ProcessEnv): string => {
+    const passphrase = readEnvironmentVariable(name, env);
 
-    if (variable === undefined) throw new CommandError(`${path} has no ${key}.`);
+    if (passphrase === '') {
+        throw new CommandError(describeEmptyVariable(name));
+    }
+
+    return passphrase;
+};
+
+const readEnvFileKey = async (path: string, key: string, guard: PathGuard | undefined): Promise<string> => {
+    if (key.trim() === '') {
+        throw createCommandError(EMPTY_SHARE_KEY_MESSAGE);
+    }
+
+    const variable = parseEnv(await readFileContents(path, guard))[key];
+
+    if (variable === undefined) {
+        throw new CommandError(describeKeyNotFound(path, key));
+    }
 
     return variable;
 };
 
-const readFileContents = async (path: string): Promise<string> => {
-    return readFile(path, 'utf8').catch(() => {
-        throw new CommandError(`Couldn't read ${path}.`);
+const readFileContents = async (path: string, guard: PathGuard | undefined): Promise<string> => {
+    const contents = guard ? readCheckedFile(path, guard) : readFile(path, 'utf8');
+
+    return contents.catch((error: NodeJS.ErrnoException) => {
+        if (error instanceof CommandError) {
+            throw error;
+        }
+
+        throw new CommandError(error.code === 'ENOENT' ? describeFileNotFound(path) : describeUnreadableFile(path));
     });
 };
 
@@ -98,26 +141,33 @@ const readStdin = async (stdin: NodeJS.ReadableStream): Promise<string> => {
 
 const askForNewPassphrase = async ({ stdin, askHiddenQuestion }: Terminal): Promise<string> => {
     if (!stdin.isTTY) {
-        throw new CommandError('--passphrase asks in the terminal. Use --passphrase-env when there is no terminal.');
+        throw new CommandError(PASSPHRASE_NEEDS_TERMINAL_MESSAGE);
     }
 
     const passphrase = await askHiddenQuestion('Passphrase: ');
+
+    if (passphrase === '') {
+        throw new CommandError(EMPTY_PASSPHRASE_MESSAGE);
+    }
+
     const confirmation = await askHiddenQuestion('Type the passphrase again: ');
 
-    if (passphrase !== confirmation) throw new CommandError("The passphrases don't match.");
-    if (passphrase === '')
-        throw new CommandError('The passphrase is empty. Leave out --passphrase to share without one.');
+    if (passphrase !== confirmation) {
+        throw new CommandError(PASSPHRASES_DIFFER_MESSAGE);
+    }
 
     return passphrase;
 };
 
 const askForPassphraseToReveal = async ({ stdin, askHiddenQuestion }: Terminal): Promise<string> => {
     if (!stdin.isTTY) {
-        throw new CommandError('This secret needs a passphrase. Pass --passphrase-env NAME when there is no terminal.');
+        throw new CommandError(REVEAL_PASSPHRASE_NEEDS_TERMINAL_MESSAGE);
     }
 
     const passphrase = await askHiddenQuestion('Passphrase: ');
-    if (passphrase === '') throw new CommandError('The passphrase is empty.');
+    if (passphrase === '') {
+        throw new CommandError(EMPTY_PASSPHRASE_MESSAGE);
+    }
 
     return passphrase;
 };

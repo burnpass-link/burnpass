@@ -3,16 +3,29 @@ import {
     decrypt,
     deriveSecretKey,
     encrypt,
-    readShareLink,
+    InvalidLinkKeyError,
     shareLinkUrl,
     type ShareLink,
 } from '@burnpass/crypto';
 
-import { ApiRequestError } from './burnPassClient.ts';
-import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
+import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
+import { CommandError, createCommandError } from './commandError.ts';
+import { type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
+import { describeNoSecretFound } from './inputMessages.ts';
+import {
+    CHANGED_LINK_MESSAGE,
+    describeDestroyConnectionClosed,
+    describeSecretAlreadyGone,
+    describeSecretConnectionClosed,
+    SECRET_CUT_OFF_MESSAGE,
+    SECRET_GONE_MESSAGE,
+    SECRET_UNREADABLE_MESSAGE,
+} from './outcomeMessages.ts';
+import { readPastedLink, createLinkError } from './pastedLinks.ts';
 import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
-import { readPassphraseToReveal, type PassphraseToRevealSource } from './secretInput.ts';
+import { forgetSavedLinkIfPossible } from './savedLinks.ts';
+import { readPassphraseToReveal, rejectEmptySecret, type PassphraseToRevealSource } from './secretInput.ts';
 
 export interface NewSharedSecret {
     secret: string;
@@ -30,15 +43,23 @@ export const shareSecret = async (
     { secret, passphrase, expiresIn }: NewSharedSecret,
     { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<SharedSecret> => {
+    rejectEmptySecret(secret);
+    await savedLinks.ensureCanBeUsed();
     const linkKey = createLinkKey();
-    const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
+    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, passphrase);
     const stored = await burnPass.storeSecret({
         encryptedSecret: await encrypt(secret, encryptionKey),
         passphraseProof,
+        keyCheck,
         expiresIn,
     });
 
-    await savedLinks.secrets.save(stored.id, { origin, manageToken: stored.manageToken, expiresAt: stored.expiresAt });
+    await savedLinks.secrets
+        .save(stored.id, { origin, manageToken: stored.manageToken, expiresAt: stored.expiresAt })
+        .catch(async (error: unknown) => {
+            await burnPass.destroySecret(stored.id, stored.manageToken).catch(() => undefined);
+            throw error;
+        });
 
     return { shareLink: shareLinkUrl(origin, { secretId: stored.id, linkKey }), secretId: stored.id, expiresIn };
 };
@@ -47,56 +68,76 @@ export const revealSecret = async (
     { secretId, linkKey }: ShareLink,
     passphraseSource: PassphraseToRevealSource,
     destination: RevealDestination,
-    { burnPass, savedLinks, terminal }: Cli,
+    { burnPass, savedLinks, terminal, unsavedTexts }: Cli,
 ): Promise<void> => {
-    const found = await burnPass.findSecret(secretId).catch(rethrowAsRevealFailure);
     await ensureDestinationIsReady(destination, terminal);
+    const found = await burnPass.findSecret(secretId).catch(rethrowAsRevealFailure);
 
     const passphrase = found.isPassphraseProtected ? await readPassphraseToReveal(passphraseSource, terminal) : '';
-    const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
-    const encryptedSecret = await burnPass.revealSecret(secretId, passphraseProof).catch(rethrowAsRevealFailure);
+    const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKeyOrRefuseLink(linkKey, passphrase);
+    const encryptedSecret = await burnPass
+        .revealSecret(secretId, { passphraseProof, keyCheck })
+        .catch(async (error: unknown) => {
+            if (error instanceof RevealAnswerLostError) {
+                await forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId));
+                throw new CommandError(SECRET_CUT_OFF_MESSAGE);
+            }
+            if (error instanceof ConnectionClosedBeforeAnswerError) {
+                throw new CommandError(describeSecretConnectionClosed(error.host));
+            }
+
+            return rethrowAsRevealFailure(error);
+        });
     const secret = await decrypt(encryptedSecret, encryptionKey).catch(() => {
-        throw new CommandError(
-            "The link key doesn't open this secret, and the secret is now gone. Ask for a new link.",
-        );
+        throw new CommandError(SECRET_UNREADABLE_MESSAGE);
     });
 
-    await saveRevealedText(secret, destination, terminal);
-    await savedLinks.secrets.forget(secretId);
+    await saveRevealedText({ kind: 'secret', text: secret }, destination, { terminal, unsavedTexts }).finally(() =>
+        forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId)),
+    );
 };
 
 export const destroySecret = async (
     shareLinkOrSecretId: string,
-    { burnPass, savedLinks }: BurnPassConnection,
+    { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<void> => {
-    const secretId = readSecretId(shareLinkOrSecretId);
+    const secretId = readSecretId(shareLinkOrSecretId, origin);
     const saved = await savedLinks.secrets.find(secretId);
 
-    if (!saved) {
-        throw new CommandError(
-            'This computer has no manage token for that secret, so it can only be destroyed from where it was shared. Opening the link also destroys it.',
-        );
+    if (saved?.origin !== origin) {
+        throw new CommandError(describeNoSecretFound(secretId));
     }
 
     await burnPass.destroySecret(secretId, saved.manageToken).catch((error: unknown) => {
+        if (error instanceof ConnectionClosedBeforeAnswerError) {
+            throw createCommandError(describeDestroyConnectionClosed(error.host, secretId));
+        }
+
         throw error instanceof ApiRequestError && error.isGone
-            ? new CommandError("That secret is already gone, so there's nothing to destroy.")
+            ? new CommandError(describeSecretAlreadyGone(secretId))
             : error;
     });
-    await savedLinks.secrets.forget(secretId);
+    await forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId));
 };
+
+const deriveSecretKeyOrRefuseLink = (linkKey: string, passphrase: string) =>
+    deriveSecretKey(linkKey, passphrase).catch((error: unknown) => {
+        throw error instanceof InvalidLinkKeyError ? new CommandError(CHANGED_LINK_MESSAGE) : error;
+    });
 
 const rethrowAsRevealFailure = (error: unknown): never => {
-    throw error instanceof ApiRequestError && error.isGone
-        ? new CommandError('That secret is gone. It was revealed, destroyed or it expired.')
-        : error;
+    throw error instanceof ApiRequestError && error.isGone ? new CommandError(SECRET_GONE_MESSAGE) : error;
 };
 
-const readSecretId = (shareLinkOrSecretId: string): string => {
-    if (!URL.canParse(shareLinkOrSecretId)) return shareLinkOrSecretId;
+const readSecretId = (shareLinkOrSecretId: string, origin: string): string => {
+    const pasted = readPastedLink(shareLinkOrSecretId, origin);
 
-    const shareLink = readShareLink(shareLinkOrSecretId);
-    if (!shareLink) throw new CommandError("That isn't a BurnPass share link.");
-
-    return shareLink.secretId;
+    switch (pasted.kind) {
+        case 'shareLink':
+            return pasted.shareLink.secretId;
+        case 'id':
+            return pasted.id;
+        default:
+            throw createLinkError(pasted, origin, 'destroy');
+    }
 };

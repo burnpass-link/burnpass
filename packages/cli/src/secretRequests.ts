@@ -10,9 +10,19 @@ import {
     type ReplyLink,
 } from '@burnpass/crypto';
 
-import { ApiRequestError } from './burnPassClient.ts';
-import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
+import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
+import { CommandError, createCommandError } from './commandError.ts';
+import { type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
+import { BLANK_LABEL_MESSAGE, describeNoRequestFound, type LinkCommand } from './inputMessages.ts';
+import {
+    describeCancelConnectionClosed,
+    describeReplyConnectionClosed,
+    NO_REPLY_YET_MESSAGE,
+    REPLY_CUT_OFF_MESSAGE,
+    REPLY_UNREADABLE_MESSAGE,
+} from './outcomeMessages.ts';
+import { readPastedLink, createLinkError, type PastedLink } from './pastedLinks.ts';
 import {
     ensureDestinationIsReady,
     ensureFileDestinationIsReady,
@@ -20,8 +30,9 @@ import {
     saveToFileDestination,
     type FileDestination,
     type RevealDestination,
+    type RevealedText,
 } from './revealDestination.ts';
-import type { SavedLinks } from './savedLinks.ts';
+import { forgetSavedLinkIfPossible, type SavedLinks } from './savedLinks.ts';
 
 export interface NewSecretRequest {
     label: string;
@@ -39,6 +50,11 @@ export const requestSecret = async (
     { label, requesterName, expiresIn }: NewSecretRequest,
     { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<SecretRequest> => {
+    if (label.trim() === '') {
+        throw createCommandError(BLANK_LABEL_MESSAGE);
+    }
+
+    await savedLinks.ensureCanBeUsed();
     const labelKey = createLabelKey();
     const labelEncryptionKey = await importLabelKey(labelKey);
     const { publicKey, privateKey } = await createRequestKeys();
@@ -49,7 +65,12 @@ export const requestSecret = async (
     });
     const replyLink = replyLinkUrl(origin, stored.id, { labelKey, privateKey, manageToken: stored.manageToken });
 
-    await savedLinks.secretRequests.save(stored.id, { origin, replyLink, expiresAt: stored.expiresAt });
+    await savedLinks.secretRequests
+        .save(stored.id, { origin, replyLink, expiresAt: stored.expiresAt })
+        .catch(async (error: unknown) => {
+            await burnPass.cancelSecretRequest(stored.id, stored.manageToken).catch(() => undefined);
+            throw error;
+        });
 
     return {
         requestLink: requestLinkUrl(origin, stored.id, { labelKey, publicKey }),
@@ -58,15 +79,17 @@ export const requestSecret = async (
     };
 };
 
+type ReplySource = Extract<PastedLink, { kind: 'replyLink' | 'id' }>;
+
 export const revealReply = async (
-    replyLinkOrRequestId: string,
+    replySource: ReplySource,
     destination: RevealDestination,
     cli: Cli,
 ): Promise<void> => {
-    const replyLink = await findReplyLink(replyLinkOrRequestId, cli.savedLinks);
+    const replyLink = await findReplyLink(replySource, cli.savedLinks, cli.origin);
     await ensureDestinationIsReady(destination, cli.terminal);
 
-    await saveRevealedText(await revealAndForgetReply(replyLink, cli), destination, cli.terminal);
+    await revealReplyAndSave(replyLink, cli, (reply) => saveRevealedText(reply, destination, cli));
 };
 
 export const saveReplyToFile = async (
@@ -74,57 +97,102 @@ export const saveReplyToFile = async (
     destination: FileDestination,
     connection: BurnPassConnection,
 ): Promise<void> => {
-    const replyLink = await findReplyLink(replyLinkOrRequestId, connection.savedLinks);
+    const replyLink = await findReplyLink(
+        readReplySource(replyLinkOrRequestId, connection.origin, 'reveal'),
+        connection.savedLinks,
+        connection.origin,
+    );
     await ensureFileDestinationIsReady(destination);
 
-    await saveToFileDestination(await revealAndForgetReply(replyLink, connection), destination);
+    await revealReplyAndSave(replyLink, connection, (reply) =>
+        saveToFileDestination(reply, destination, connection.unsavedTexts),
+    );
 };
 
 export const cancelSecretRequest = async (
     replyLinkOrRequestId: string,
-    { burnPass, savedLinks }: BurnPassConnection,
+    { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<void> => {
-    const { secretRequestId, keys } = await findReplyLink(replyLinkOrRequestId, savedLinks);
+    const { secretRequestId, keys } = await findReplyLink(
+        readReplySource(replyLinkOrRequestId, origin, 'cancel'),
+        savedLinks,
+        origin,
+    );
 
     await burnPass.cancelSecretRequest(secretRequestId, keys.manageToken).catch((error: unknown) => {
+        if (error instanceof ConnectionClosedBeforeAnswerError) {
+            throw createCommandError(describeCancelConnectionClosed(error.host, secretRequestId));
+        }
+
         throw error instanceof ApiRequestError && error.isGone
-            ? new CommandError("That request is already gone, so there's nothing to cancel.")
+            ? new CommandError(describeNoRequestFound(secretRequestId))
             : error;
     });
-    await savedLinks.secretRequests.forget(secretRequestId);
+    await forgetSavedLinkIfPossible(() => savedLinks.secretRequests.forget(secretRequestId));
 };
 
-const revealAndForgetReply = async (
+const readReplySource = (replyLinkOrRequestId: string, origin: string, command: LinkCommand): ReplySource => {
+    const pasted = readPastedLink(replyLinkOrRequestId, origin);
+
+    switch (pasted.kind) {
+        case 'replyLink':
+        case 'id':
+            return pasted;
+        default:
+            throw createLinkError(pasted, origin, command);
+    }
+};
+
+const revealReplyAndSave = async (
     { secretRequestId, keys }: ReplyLink,
     { burnPass, savedLinks }: BurnPassConnection,
-): Promise<string> => {
-    const encryptedReply = await burnPass.revealReply(secretRequestId, keys.manageToken).catch((error: unknown) => {
-        throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
-    });
-    const reply = await decryptReply(encryptedReply, keys.privateKey);
-    await savedLinks.secretRequests.forget(secretRequestId);
+    save: (reply: RevealedText) => Promise<void>,
+): Promise<void> => {
+    const forgetRequest = () => forgetSavedLinkIfPossible(() => savedLinks.secretRequests.forget(secretRequestId));
+    const encryptedReply = await burnPass
+        .revealReply(secretRequestId, keys.manageToken)
+        .catch(async (error: unknown) => {
+            if (error instanceof RevealAnswerLostError) {
+                await forgetRequest();
+                throw createCommandError(REPLY_CUT_OFF_MESSAGE);
+            }
+            if (error instanceof ConnectionClosedBeforeAnswerError) {
+                throw createCommandError(describeReplyConnectionClosed(error.host));
+            }
 
-    return reply;
+            throw error instanceof ApiRequestError
+                ? new CommandError(describeRevealFailure(error, secretRequestId))
+                : error;
+        });
+    const reply = await decryptReply(encryptedReply, keys.privateKey).catch(async () => {
+        await forgetRequest();
+        throw createCommandError(REPLY_UNREADABLE_MESSAGE);
+    });
+
+    await save({ kind: 'reply', text: reply }).finally(forgetRequest);
 };
 
-const findReplyLink = async (replyLinkOrRequestId: string, savedLinks: SavedLinks): Promise<ReplyLink> => {
-    const replyLinkAddress = URL.canParse(replyLinkOrRequestId)
-        ? replyLinkOrRequestId
-        : (await savedLinks.secretRequests.find(replyLinkOrRequestId))?.replyLink;
-
-    if (!replyLinkAddress) {
-        throw new CommandError('This computer has no reply link for that request. Pass the reply link instead.');
+const findReplyLink = async (replySource: ReplySource, savedLinks: SavedLinks, origin: string): Promise<ReplyLink> => {
+    if (replySource.kind === 'replyLink') {
+        return replySource.replyLink;
     }
 
-    const replyLink = readReplyLink(replyLinkAddress);
-    if (!replyLink) throw new CommandError("That isn't a BurnPass reply link.");
+    const saved = await savedLinks.secretRequests.find(replySource.id);
+    const replyLink = saved?.origin === origin ? readReplyLink(saved.replyLink) : null;
+    if (!replyLink) {
+        throw new CommandError(describeNoRequestFound(replySource.id));
+    }
 
     return replyLink;
 };
 
-const describeRevealFailure = (error: ApiRequestError): string => {
-    if (error.isAwaitingReply) return "There's no reply yet.";
-    if (error.isGone) return 'That request is gone. Its reply was revealed, or it was cancelled or expired.';
+const describeRevealFailure = (error: ApiRequestError, secretRequestId: string): string => {
+    if (error.isAwaitingReply) {
+        return NO_REPLY_YET_MESSAGE;
+    }
+    if (error.isGone) {
+        return describeNoRequestFound(secretRequestId);
+    }
 
     return error.message;
 };

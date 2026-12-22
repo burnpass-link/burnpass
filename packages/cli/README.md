@@ -34,7 +34,7 @@ To destroy a link before anyone opens it:
 burnpass destroy <share link or secret id>
 ```
 
-This works for links shared from the same computer, because that's where the manage token is kept.
+This works for links shared from the same computer, because that's where the manage token is kept. `destroy` and `cancel` refuse a link from another website, and so does `reveal`, before they send anything.
 
 ## Reveal a share link
 
@@ -99,11 +99,15 @@ Cursor (`.cursor/mcp.json`) or VS Code (`.vscode/mcp.json`, under `"servers"`):
 
 It gives the tool six tools: `share_secret_from_file`, `share_secret`, `destroy_secret`, `request_secret`, `save_reply_to_file` and `cancel_secret_request`. There's no tool to reveal a secret, so a secret never comes back into the conversation. Replies go straight into a file.
 
-It only reads and writes files inside `--folder`, which defaults to the folder it starts in. Pass `--folder` more than once to allow several. It refuses your home folder and the root of the disk, so a prompt can't talk it into sharing your SSH keys.
+It only reads and writes files inside `--folder`, which defaults to the folder it starts in. Pass `--folder` more than once to allow several. It refuses a file, your home folder, any folder that contains your home folder, and the root of the disk, so a prompt can't talk it into sharing your SSH keys. It follows links to where a file really is and checks that place, but a hard link inside an allowed folder can point at a file outside it, and BurnPass can't tell. Another program that can change files in the folder could also swap a folder for a link at the exact moment BurnPass saves.
 
 ## What's kept on your computer
 
-Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire.
+Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire. `share` and `request` check the file first and stop before sending anything if it's damaged, can't be read or can't be written, and a link saved through a symlink updates the file it points to. If several commands save at once, they take turns through a short-lived `links.json.lock` file, so no link is lost. A lock left by a command that was stopped is cleared after 10 seconds, and a command that still can't get the lock after 30 seconds stops with a message and undoes what it sent.
+
+`reveal` checks where the secret will be saved before it opens anything. If saving or copying still fails after the secret is open, the secret is kept in a new file in the same folder, readable only by you, and the message says where. Delete that file once you've moved the secret.
+
+When `--save-to` adds a key to an existing `.env` file and the write fails, the file is put back as it was and the secret is kept in a private file. Only if putting it back fails too does the message say the `.env` file may be incomplete.
 
 Set `BURNPASS_ORIGIN` to point the CLI at another BurnPass server.
 

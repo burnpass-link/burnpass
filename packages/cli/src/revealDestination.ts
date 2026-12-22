@@ -1,125 +1,270 @@
-import { access, readFile, writeFile } from 'node:fs/promises';
-import { parseEnv } from 'node:util';
+import { access, constants, lstat, open, rm, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
-import { CommandError } from './cli.ts';
+import { CommandError, createCommandError, type AudienceMessage } from './commandError.ts';
+import { type Cli } from './cli.ts';
+import { saveToCheckedEnvFile, saveToCheckedFile, type PathGuard } from './checkedFile.ts';
+import { EnvFileIncompleteError, saveToEnvFile } from './envFile.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
+import {
+    describeExistingFile,
+    describeFolderInsteadOfFile,
+    describeInvalidEnvKey,
+    describeLockedEnvFile,
+    describeLockedFolder,
+    describeMissingFolder,
+    describePathWithForbiddenCharacter,
+    describeTooLongPath,
+    EMPTY_SAVE_KEY_MESSAGE,
+    NO_CLIPBOARD_MESSAGE,
+} from './inputMessages.ts';
+import {
+    describeClipboardFailure,
+    describeCopiedToClipboard,
+    describeFileSaveFailure,
+    describeIncompleteFileSaveFailure,
+    describeLostReplyWithIncompleteFile,
+    describeLostSecretWithIncompleteFile,
+    describeSavedToFile,
+    LOST_REPLY_MESSAGE,
+    LOST_SECRET_MESSAGE,
+} from './outcomeMessages.ts';
 import type { Terminal } from './terminal.ts';
+import type { UnsavedTexts } from './unsavedTexts.ts';
 
-export type FileDestination = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
+interface DestinationChecks {
+    guard?: PathGuard;
+    displayedPath?: string;
+}
+
+export type FileDestination = DestinationChecks &
+    ({ kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string });
+
+export type RevealedText = { kind: 'secret' | 'reply'; text: string };
+
+export class ExistingFileError extends CommandError {
+    constructor(path: string) {
+        const { cli, mcp } = describeExistingFile(path);
+
+        super(cli, mcp);
+    }
+}
 
 export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | FileDestination;
 
-const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export const readFileDestination = (path: string, key: string | undefined): FileDestination => {
-    if (key === undefined) return { kind: 'file', path };
-    if (!ENV_KEY_PATTERN.test(key)) throw new CommandError(`${key} can't be used as a .env key.`);
+    if (key === undefined) {
+        return { kind: 'file', path };
+    }
+    if (key.trim() === '') {
+        throw createCommandError(EMPTY_SAVE_KEY_MESSAGE);
+    }
+    if (!ENV_KEY_PATTERN.test(key)) {
+        throw new CommandError(describeInvalidEnvKey(key));
+    }
 
     return { kind: 'envFile', path, key };
 };
 
+const isFileDestination = (destination: RevealDestination): destination is FileDestination => {
+    return destination.kind === 'file' || destination.kind === 'envFile';
+};
+
 export const ensureDestinationIsReady = async (destination: RevealDestination, terminal: Terminal): Promise<void> => {
-    if (destination.kind === 'clipboard' && !(await terminal.clipboard.isAvailable())) {
-        throw new CommandError("There's no clipboard here to copy it to. Pass --save-to PATH, or --print to print it.");
+    const isClipboardMissing = destination.kind === 'clipboard' && !(await terminal.clipboard.isAvailable());
+
+    if (isClipboardMissing) {
+        throw new CommandError(NO_CLIPBOARD_MESSAGE);
     }
-    if (destination.kind === 'file' || destination.kind === 'envFile') await ensureFileDestinationIsReady(destination);
+    if (isFileDestination(destination)) {
+        await ensureFileDestinationIsReady(destination);
+    }
 };
 
 export const ensureFileDestinationIsReady = async (destination: FileDestination): Promise<void> => {
-    if (destination.kind !== 'file') return;
+    await ensurePathIsUsable(destination.path, destination.displayedPath ?? destination.path);
 
-    const doesFileExist = await access(destination.path).then(
-        () => true,
-        () => false,
-    );
-
-    if (doesFileExist) throw new CommandError(describeExistingFile(destination.path));
+    switch (destination.kind) {
+        case 'file':
+            await ensureFolderCanBeWritten(dirname(destination.path));
+            return ensureNewFileCanBeCreated(destination.path);
+        case 'envFile':
+            return ensureEnvFileCanBeUpdated(destination.path);
+    }
 };
 
 export const saveRevealedText = async (
-    revealedText: string,
+    revealed: RevealedText,
     destination: RevealDestination,
-    terminal: Terminal,
+    { terminal, unsavedTexts }: Pick<Cli, 'terminal' | 'unsavedTexts'>,
 ): Promise<void> => {
     switch (destination.kind) {
         case 'clipboard':
-            await terminal.clipboard.copyUntilCleared(revealedText).catch(() => {
-                throw new CommandError(
-                    "Couldn't copy it to the clipboard, and it can't be revealed again. Ask for it again and use --save-to.",
-                );
-            });
-            terminal.writeNotice(`Copied it to your clipboard. It clears in ${CLIPBOARD_CLEAR_DELAY_SECONDS} seconds.`);
+            await keepTextWhenSavingFails(
+                revealed,
+                () => terminal.clipboard.copyUntilCleared(revealed.text),
+                describeClipboardFailure,
+                unsavedTexts,
+            );
+            terminal.writeNotice(describeCopiedToClipboard(CLIPBOARD_CLEAR_DELAY_SECONDS));
             return;
         case 'terminal':
-            terminal.writeOutput(revealedText);
+            terminal.writeOutput(revealed.text);
             return;
         case 'file':
         case 'envFile':
-            await saveToFileDestination(revealedText, destination);
+            await saveToFileDestination(revealed, destination, unsavedTexts);
             terminal.writeNotice(describeSavedFile(destination));
             return;
     }
 };
 
-export const saveToFileDestination = async (revealedText: string, destination: FileDestination): Promise<void> => {
-    switch (destination.kind) {
-        case 'file':
-            return saveToFile(destination.path, revealedText);
-        case 'envFile':
-            return saveToEnvFile(destination.path, destination.key, revealedText);
-    }
+export const saveToFileDestination = async (
+    revealed: RevealedText,
+    destination: FileDestination,
+    unsavedTexts: UnsavedTexts,
+): Promise<void> => {
+    await keepTextWhenSavingFails(
+        revealed,
+        () => writeToFileDestination(revealed.text, destination),
+        (keptPath, failure) => describeSaveFailure(destination.displayedPath ?? destination.path, keptPath, failure),
+        unsavedTexts,
+    );
 };
 
 export const describeSavedFile = (destination: FileDestination): string => {
+    return describeSavedToFile(destination.path, destination.kind === 'envFile' ? destination.key : null);
+};
+
+const writeToFileDestination = async (revealedText: string, destination: FileDestination): Promise<void> => {
     switch (destination.kind) {
         case 'file':
-            return `Saved it to ${destination.path}.`;
+            return saveToFile(destination.path, revealedText, destination.guard);
         case 'envFile':
-            return `Saved it to ${destination.path} as ${destination.key}.`;
+            return destination.guard
+                ? saveToCheckedEnvFile(destination.path, destination.key, revealedText, destination.guard)
+                : saveToEnvFile(destination.path, destination.key, revealedText);
     }
 };
 
-const saveToFile = async (path: string, revealedText: string): Promise<void> => {
-    await writeFile(path, revealedText, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
-        throw error.code === 'EEXIST' ? new CommandError(describeExistingFile(path)) : error;
+const describeSaveFailure = (path: string, keptPath: string, failure: unknown): string | AudienceMessage => {
+    return failure instanceof EnvFileIncompleteError
+        ? describeIncompleteFileSaveFailure(path, keptPath)
+        : describeFileSaveFailure(path, keptPath);
+};
+
+const createLostTextError = (kind: RevealedText['kind'], failure: unknown): CommandError => {
+    if (kind === 'secret') {
+        return new CommandError(
+            failure instanceof EnvFileIncompleteError
+                ? describeLostSecretWithIncompleteFile(failure.path)
+                : LOST_SECRET_MESSAGE,
+        );
+    }
+
+    return createCommandError(
+        failure instanceof EnvFileIncompleteError
+            ? describeLostReplyWithIncompleteFile(failure.path)
+            : LOST_REPLY_MESSAGE,
+    );
+};
+
+const keepTextWhenSavingFails = async (
+    revealed: RevealedText,
+    save: () => Promise<void>,
+    describeKept: (keptPath: string, failure: unknown) => string | AudienceMessage,
+    unsavedTexts: UnsavedTexts,
+): Promise<void> => {
+    const failure = await save().then(
+        () => null,
+        (error: unknown) => ({ error }),
+    );
+
+    if (failure === null) {
+        return;
+    }
+
+    const keptPath = await unsavedTexts.keep(revealed.text).catch(() => {
+        throw createLostTextError(revealed.kind, failure.error);
+    });
+
+    throw createCommandError(describeKept(keptPath, failure.error));
+};
+
+const isFolder = (path: string): Promise<boolean> =>
+    stat(path).then(
+        (found) => found.isDirectory(),
+        () => false,
+    );
+
+const doesPathExist = (path: string): Promise<boolean> =>
+    access(path).then(
+        () => true,
+        () => false,
+    );
+
+const ensurePathIsUsable = async (path: string, displayedPath: string): Promise<void> => {
+    await lstat(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENAMETOOLONG') {
+            throw new CommandError(describeTooLongPath(displayedPath));
+        }
+        if (error.code === 'ERR_INVALID_ARG_VALUE') {
+            throw new CommandError(describePathWithForbiddenCharacter(displayedPath));
+        }
     });
 };
 
-const saveToEnvFile = async (path: string, key: string, revealedText: string): Promise<void> => {
-    const envFileContents = await readFile(path, 'utf8').catch(() => '');
-    const lines = envFileContents === '' ? [] : envFileContents.replace(/\n$/, '').split('\n');
-    const assignment = formatEnvAssignment(key, revealedText);
-    const keyAssignmentPattern = new RegExp(`^\\s*(export\\s+)?${escapeRegExp(key)}\\s*=`);
-    const hasKey = lines.some((line) => keyAssignmentPattern.test(line));
-    const updatedLines = hasKey
-        ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
-        : [...lines, assignment];
+const ensureFolderCanBeWritten = async (folder: string): Promise<void> => {
+    if (!(await isFolder(folder))) {
+        throw new CommandError(describeMissingFolder(folder));
+    }
 
-    await writeFile(path, `${updatedLines.join('\n')}\n`, { mode: 0o600 });
+    await access(folder, constants.W_OK | constants.X_OK).catch(() => {
+        throw new CommandError(describeLockedFolder(folder));
+    });
 };
 
-const formatEnvAssignment = (key: string, revealedText: string): string => {
-    const isPlain = PLAIN_ENV_VALUE_PATTERN.test(revealedText);
-    const quotedTexts = [
-        ...(isPlain ? [revealedText] : []),
-        `'${revealedText}'`,
-        `"${revealedText.replace(/\n/g, '\\n')}"`,
-        `\`${revealedText}\``,
-    ];
-    const assignment = quotedTexts
-        .map((quotedText) => `${key}=${quotedText}`)
-        .find((candidate) => parseEnv(candidate)[key] === revealedText);
-
-    if (!assignment) throw new CommandError("This can't be written to a .env file as is. Save it without --as.");
-
-    return assignment;
+const ensureNewFileCanBeCreated = async (path: string): Promise<void> => {
+    if (await isFolder(path)) {
+        throw new CommandError(describeFolderInsteadOfFile(path, 'secret.txt'));
+    }
+    if (await doesPathExist(path)) {
+        throw new ExistingFileError(path);
+    }
 };
 
-const escapeRegExp = (text: string): string => {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
+    if (await isFolder(path)) {
+        throw new CommandError(describeFolderInsteadOfFile(path, '.env'));
+    }
+    if (!(await doesPathExist(path))) {
+        return ensureFolderCanBeWritten(dirname(path));
+    }
+
+    await access(path, constants.R_OK | constants.W_OK).catch(() => {
+        throw new CommandError(describeLockedEnvFile(path));
+    });
 };
 
-const describeExistingFile = (path: string): string => {
-    return `${path} already exists, so it was left alone. Pick a new file, or name a key to write it into a .env file.`;
+const createFileWithText = async (path: string, text: string): Promise<void> => {
+    const createdFile = await open(path, 'wx', 0o600);
+
+    try {
+        await createdFile.writeFile(text).catch(async (error: unknown) => {
+            await rm(path, { force: true }).catch(() => undefined);
+            throw error;
+        });
+    } finally {
+        await createdFile.close();
+    }
+};
+
+const saveToFile = async (path: string, revealedText: string, guard: PathGuard | undefined): Promise<void> => {
+    const save = guard ? saveToCheckedFile(path, revealedText, guard) : createFileWithText(path, revealedText);
+
+    await save.catch((error: NodeJS.ErrnoException) => {
+        throw error.code === 'EEXIST' ? new ExistingFileError(path) : error;
+    });
 };

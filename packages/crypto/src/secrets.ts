@@ -3,20 +3,39 @@ import { importAesKey } from './encryptedText.ts';
 
 export const PBKDF2_ITERATIONS = 210_000;
 
+const LINK_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const KEY_CHECK_PURPOSE = new TextEncoder().encode('burnpass key check');
+
 export interface SecretKey {
     encryptionKey: CryptoKey;
     passphraseProof: string;
+    keyCheck: string;
 }
+
+export class InvalidLinkKeyError extends Error {
+    constructor() {
+        super(
+            "This link key isn't valid. A link key is 43 characters of letters, digits, - and _, so the link may have been changed or cut short.",
+        );
+    }
+}
+
+const isLinkKey = (linkKey: string): boolean => LINK_KEY_PATTERN.test(linkKey);
 
 export const createLinkKey = (): string => {
     return createRandomKey();
 };
 
 export const deriveSecretKey = async (linkKey: string, passphrase: string): Promise<SecretKey> => {
+    if (!isLinkKey(linkKey)) {
+        throw new InvalidLinkKeyError();
+    }
+
     const linkKeyBytes = fromBase64Url(linkKey);
+    const keyCheck = await deriveKeyCheck(linkKeyBytes);
 
     if (passphrase === '') {
-        return { encryptionKey: await importAesKey(linkKeyBytes), passphraseProof: '' };
+        return { encryptionKey: await importAesKey(linkKeyBytes), passphraseProof: '', keyCheck };
     }
 
     const passphraseBytes = await stretchPassphrase(passphrase, linkKeyBytes);
@@ -26,7 +45,17 @@ export const deriveSecretKey = async (linkKey: string, passphrase: string): Prom
     return {
         encryptionKey: await importAesKey(await sha256(concatBytes(linkKeyBytes, encryptionHalf))),
         passphraseProof: toBase64Url(proofHalf),
+        keyCheck,
     };
+};
+
+const deriveKeyCheck = async (linkKeyBytes: Uint8Array<ArrayBuffer>): Promise<string> => {
+    const hmacKey = await crypto.subtle.importKey('raw', linkKeyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, [
+        'sign',
+    ]);
+    const signature = await crypto.subtle.sign('HMAC', hmacKey, KEY_CHECK_PURPOSE);
+
+    return toBase64Url(new Uint8Array(signature));
 };
 
 const stretchPassphrase = async (

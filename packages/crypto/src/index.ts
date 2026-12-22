@@ -24,4 +24,4 @@ export {
     type EncryptedReply,
     type RequestKeys,
 } from './secretRequests.ts';
-export { createLinkKey, deriveSecretKey, PBKDF2_ITERATIONS, type SecretKey } from './secrets.ts';
+export { createLinkKey, deriveSecretKey, InvalidLinkKeyError, PBKDF2_ITERATIONS, type SecretKey } from './secrets.ts';

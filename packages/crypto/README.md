@@ -14,23 +14,35 @@ npm install @burnpass/crypto
 import { BURNPASS_ORIGIN, createLinkKey, deriveSecretKey, encrypt, shareLinkUrl } from '@burnpass/crypto';
 
 const linkKey = createLinkKey();
-const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, 'optional passphrase');
+const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, 'optional passphrase');
 const encrypted = await encrypt('staging-db-password', encryptionKey);
+const body = { ...encrypted, key_check: keyCheck, passphrase_proof: passphraseProof, expires_in: '1d' };
 ```
 
-Send `encrypted` (and `passphraseProof` when there is a passphrase) to the BurnPass API. It answers with the secret id, and `shareLinkUrl(BURNPASS_ORIGIN, { secretId, linkKey })` gives you the share link. The link key never goes to the server.
+Send `body` to `POST /api/secrets` (`passphrase_proof` is empty without a passphrase). It answers with the secret id, and `shareLinkUrl(BURNPASS_ORIGIN, { secretId, linkKey })` gives you the share link. The link key never goes to the server.
 
 ## Open a secret
 
 ```ts
-import { decrypt, deriveSecretKey, readShareLink } from '@burnpass/crypto';
+import { BURNPASS_ORIGIN, decrypt, deriveSecretKey, readShareLink } from '@burnpass/crypto';
 
 const { secretId, linkKey } = readShareLink(shareLink);
-const { encryptionKey, passphraseProof } = await deriveSecretKey(linkKey, passphrase);
-const plaintext = await decrypt(encrypted, encryptionKey);
+const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, passphrase);
+const body = { key_check: keyCheck, passphrase_proof: passphraseProof };
+
+const response = await fetch(`${BURNPASS_ORIGIN}/api/secrets/${secretId}/reveal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+});
+const plaintext = await decrypt(await response.json(), encryptionKey);
 ```
 
-The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
+`readShareLink` returns `null` when the path isn't `/s/<secret id>`, and throws if the text isn't a web address at all, so check with `URL.canParse` first. It returns the part after `#` without checking it, even when it is empty or has a stray character, so a link that was changed on the way still gives you its secret id. `deriveSecretKey` is what judges the link key.
+
+The server checks `key_check` first, so a link that was changed on the way is refused without deleting the secret or using a passphrase attempt. The server asks for the passphrase proof before it hands over the ciphertext, so a wrong passphrase uses up an attempt without revealing anything.
+
+A link key is always 43 characters of letters, digits, `-` and `_`. `deriveSecretKey` throws `InvalidLinkKeyError` for anything else, such as a link cut short or with a character added, before it works out a key. Catch that error and ask for the full link again. Don't send anything to the server with a link key that fails. Some shorter keys would still work as an AES key (22 characters decode to 16 bytes), which is why the length is checked first.
 
 ## Ask for a secret
 
