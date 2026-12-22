@@ -13,6 +13,7 @@ import {
 import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
 import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
+import { BLANK_LABEL_MESSAGE, NO_REQUEST_WITH_THAT_ID_MESSAGE, refuseWith } from './inputMessages.ts';
 import { readPastedLink, refuseLink, type LinkCommand, type PastedLink } from './pastedLinks.ts';
 import {
     ensureDestinationIsReady,
@@ -41,6 +42,10 @@ export const requestSecret = async (
     { label, requesterName, expiresIn }: NewSecretRequest,
     { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<SecretRequest> => {
+    if (label.trim() === '') {
+        throw refuseWith(BLANK_LABEL_MESSAGE);
+    }
+
     await savedLinks.ensureCanBeUsed();
     const labelKey = createLabelKey();
     const labelEncryptionKey = await importLabelKey(labelKey);
@@ -74,17 +79,13 @@ const REPLY_CUT_OFF_MESSAGE =
     "The server's response was cut off before the full reply arrived. The reply has already been deleted from the server, so create a new request.";
 const describeReplyConnectionClosed = (host: string): string =>
     `The connection to ${host} closed before it answered, so the reply may already be deleted. Try again. If it's no longer available, create a new request.`;
-const NO_REQUEST_TO_OPEN_MESSAGE =
-    "This computer didn't make a request with that ID. Run this on the computer that ran burnpass request, or use the link you were sent.";
-const NO_REQUEST_TO_CANCEL_MESSAGE =
-    "This computer didn't make a request with that ID, so it can't cancel it. Cancel it where it was made, if it hasn't expired.";
 
 export const revealReply = async (
     replySource: ReplySource,
     destination: RevealDestination,
     cli: Cli,
 ): Promise<void> => {
-    const replyLink = await findReplyLink(replySource, cli.savedLinks, NO_REQUEST_TO_OPEN_MESSAGE);
+    const replyLink = await findReplyLink(replySource, cli.savedLinks);
     await ensureDestinationIsReady(destination, cli.terminal);
 
     await revealReplyAndSave(replyLink, cli, (reply) => saveRevealedText(reply, destination, cli));
@@ -98,7 +99,6 @@ export const saveReplyToFile = async (
     const replyLink = await findReplyLink(
         readReplySource(replyLinkOrRequestId, connection.origin, 'reveal'),
         connection.savedLinks,
-        NO_REQUEST_TO_OPEN_MESSAGE,
     );
     await ensureFileDestinationIsReady(destination);
 
@@ -114,7 +114,6 @@ export const cancelSecretRequest = async (
     const { secretRequestId, keys } = await findReplyLink(
         readReplySource(replyLinkOrRequestId, origin, 'cancel'),
         savedLinks,
-        NO_REQUEST_TO_CANCEL_MESSAGE,
     );
 
     await burnPass.cancelSecretRequest(secretRequestId, keys.manageToken).catch((error: unknown) => {
@@ -166,11 +165,7 @@ const revealReplyAndSave = async (
     await save({ kind: 'reply', text: reply }).finally(forgetRequest);
 };
 
-const findReplyLink = async (
-    replySource: ReplySource,
-    savedLinks: SavedLinks,
-    noRequestMessage: string,
-): Promise<ReplyLink> => {
+const findReplyLink = async (replySource: ReplySource, savedLinks: SavedLinks): Promise<ReplyLink> => {
     if (replySource.kind === 'replyLink') {
         return replySource.replyLink;
     }
@@ -178,7 +173,7 @@ const findReplyLink = async (
     const savedReplyLink = (await savedLinks.secretRequests.find(replySource.id))?.replyLink;
     const replyLink = savedReplyLink ? readReplyLink(savedReplyLink) : null;
     if (!replyLink) {
-        throw new CommandError(noRequestMessage);
+        throw new CommandError(NO_REQUEST_WITH_THAT_ID_MESSAGE);
     }
 
     return replyLink;

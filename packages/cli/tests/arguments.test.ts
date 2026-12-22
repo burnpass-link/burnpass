@@ -100,5 +100,5 @@ test('a passphrase typed after share --passphrase is never repeated', async () =
 test('an option-looking word after -- is the link or id, not an option that needs a value', async () => {
     const refused = await runBurnPassInTest(['reveal', '--', '--save-to'], { env: fixture.env });
 
-    expect(refused.notices).toContain("This computer didn't make a request with that ID.");
+    expect(refused.notices).toContain('No request with that ID is saved on this computer.');
 });

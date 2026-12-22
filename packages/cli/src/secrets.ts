@@ -11,6 +11,7 @@ import {
 import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
 import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
+import { NO_SECRET_WITH_THAT_ID_MESSAGE } from './inputMessages.ts';
 import { readPastedLink, refuseLink } from './pastedLinks.ts';
 import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
 import { forgetSavedLinkIfPossible } from './savedLinks.ts';
@@ -106,9 +107,7 @@ export const destroySecret = async (
     const saved = await savedLinks.secrets.find(secretId);
 
     if (!saved) {
-        throw new CommandError(
-            "This computer didn't share a secret with that ID, so it can't destroy it. Destroy it where it was shared, if it hasn't already been opened or expired.",
-        );
+        throw new CommandError(NO_SECRET_WITH_THAT_ID_MESSAGE);
     }
 
     await burnPass.destroySecret(secretId, saved.manageToken).catch((error: unknown) => {

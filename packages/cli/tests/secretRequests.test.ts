@@ -172,7 +172,7 @@ test('a reply that cannot be read is forgotten on this computer, since it cannot
 
     expect(failed.exitCode).toBe(1);
     expect(failed.copiedToClipboard).toEqual([]);
-    expect(retried.notices).toContain("didn't make a request with that ID");
+    expect(retried.notices).toContain('No request with that ID is saved on this computer');
 });
 
 test('a reply that cannot be saved or kept tells the person to make a new request', async () => {

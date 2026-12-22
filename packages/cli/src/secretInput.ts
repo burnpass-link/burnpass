@@ -2,6 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
 import { CommandError } from './cli.ts';
+import {
+    describeEmptyPassphraseVariable,
+    describeKeyMissingFromEnvFile,
+    EMPTY_KEY_MESSAGE,
+    refuseWith,
+} from './inputMessages.ts';
 import type { Terminal } from './terminal.ts';
 
 export type SecretFileSource = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
@@ -25,7 +31,7 @@ export const readPassphrase = async (source: PassphraseSource, terminal: Termina
         case 'none':
             return '';
         case 'env':
-            return readEnvironmentVariable(source.name, terminal.env);
+            return readPassphraseVariable(source.name, terminal.env);
         case 'terminal':
             return askForNewPassphrase(terminal);
     }
@@ -34,7 +40,7 @@ export const readPassphrase = async (source: PassphraseSource, terminal: Termina
 export const readPassphraseToReveal = async (source: PassphraseToRevealSource, terminal: Terminal): Promise<string> => {
     switch (source.kind) {
         case 'env':
-            return readEnvironmentVariable(source.name, terminal.env);
+            return readPassphraseVariable(source.name, terminal.env);
         case 'terminal':
             return askForPassphraseToReveal(terminal);
     }
@@ -79,11 +85,25 @@ const readEnvironmentVariable = (name: string, env: NodeJS.ProcessEnv): string =
     return variable;
 };
 
+const readPassphraseVariable = (name: string, env: NodeJS.ProcessEnv): string => {
+    const passphrase = readEnvironmentVariable(name, env);
+
+    if (passphrase === '') {
+        throw new CommandError(describeEmptyPassphraseVariable(name));
+    }
+
+    return passphrase;
+};
+
 const readEnvFileKey = async (path: string, key: string): Promise<string> => {
+    if (key.trim() === '') {
+        throw new CommandError(EMPTY_KEY_MESSAGE);
+    }
+
     const variable = parseEnv(await readFileContents(path))[key];
 
     if (variable === undefined) {
-        throw new CommandError(`${path} has no ${key} entry. Check the name you gave to --key.`);
+        throw refuseWith(describeKeyMissingFromEnvFile(path, key));
     }
 
     return variable;
@@ -110,13 +130,15 @@ const askForNewPassphrase = async ({ stdin, askHiddenQuestion }: Terminal): Prom
     }
 
     const passphrase = await askHiddenQuestion('Passphrase: ');
+
+    if (passphrase === '') {
+        throw new CommandError('The passphrase is empty. Leave out --passphrase to share without one.');
+    }
+
     const confirmation = await askHiddenQuestion('Type the passphrase again: ');
 
     if (passphrase !== confirmation) {
         throw new CommandError("The two passphrases don't match. Run the command again.");
-    }
-    if (passphrase === '') {
-        throw new CommandError('The passphrase is empty. Leave out --passphrase to share without one.');
     }
 
     return passphrase;

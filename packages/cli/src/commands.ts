@@ -4,10 +4,7 @@ import packageJson from '../package.json' with { type: 'json' };
 import { CommandError, createCli } from './cli.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import {
-    DESTROY_ARGUMENT_MESSAGES,
-    CANCEL_ARGUMENT_MESSAGES,
     PASSPHRASE_TAKES_NOTHING_MESSAGE,
-    REVEAL_ARGUMENT_MESSAGES,
     REVEAL_OPTIONS,
     SHARE_TAKES_NOTHING_MESSAGE,
     parseOptions,
@@ -29,6 +26,7 @@ import type { Terminal } from './terminal.ts';
 
 type Command = (args: string[], terminal: Terminal) => Promise<void>;
 const HELP_COMMANDS = new Set(['help', '--help', '-h']);
+const HELP_OPTIONS = new Set(['--help', '-h']);
 const VERSION_COMMANDS = new Set(['version', '--version', '-v']);
 
 const USAGE = `Send passwords and other secrets in links that open once. Everything is encrypted on this computer.
@@ -113,7 +111,7 @@ const runShare: Command = async (args, terminal) => {
 const runDestroy: Command = async (args, terminal) => {
     const { positionals } = parseArgs({ args: readDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
 
-    await destroySecret(readSingleArgument(positionals, DESTROY_ARGUMENT_MESSAGES), createCli(terminal));
+    await destroySecret(readSingleArgument(positionals, 'destroy'), createCli(terminal));
     terminal.writeNotice(SECRET_DESTROYED_MESSAGE);
 };
 
@@ -141,7 +139,7 @@ const runRequest: Command = async (args, terminal) => {
 
 const runReveal: Command = async (args, terminal) => {
     const { values: options, positionals } = parseOptions(args, REVEAL_OPTIONS, { hasDashedIds: true });
-    const text = readSingleArgument(positionals, REVEAL_ARGUMENT_MESSAGES);
+    const text = readSingleArgument(positionals, 'reveal');
     const destination = readRevealDestination(options);
     const passphraseEnv = options['passphrase-env'];
     const cli = createCli(terminal);
@@ -165,7 +163,7 @@ const runReveal: Command = async (args, terminal) => {
 const runCancel: Command = async (args, terminal) => {
     const { positionals } = parseArgs({ args: readDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
 
-    await cancelSecretRequest(readSingleArgument(positionals, CANCEL_ARGUMENT_MESSAGES), createCli(terminal));
+    await cancelSecretRequest(readSingleArgument(positionals, 'cancel'), createCli(terminal));
     terminal.writeNotice(SECRET_REQUEST_CANCELLED_MESSAGE);
 };
 
@@ -190,6 +188,13 @@ const COMMAND_BY_NAME = new Map<string, Command>([
     ['mcp', runMcp],
 ]);
 
+const isAskingForHelp = (commandArgs: string[]): boolean => {
+    const stopIndex = commandArgs.indexOf('--');
+    const optionsAndWords = stopIndex === -1 ? commandArgs : commandArgs.slice(0, stopIndex);
+
+    return optionsAndWords.some((arg) => HELP_OPTIONS.has(arg));
+};
+
 const runCommand = async (commandName: string, commandArgs: string[], terminal: Terminal): Promise<void> => {
     if (HELP_COMMANDS.has(commandName)) {
         return terminal.writeOutput(USAGE);
@@ -201,6 +206,9 @@ const runCommand = async (commandName: string, commandArgs: string[], terminal: 
     const command = COMMAND_BY_NAME.get(commandName);
     if (!command) {
         throw new CommandError(`There's no "${commandName}" command. Run burnpass help to see them.`);
+    }
+    if (isAskingForHelp(commandArgs)) {
+        return terminal.writeOutput(USAGE);
     }
 
     await command(commandArgs, terminal);

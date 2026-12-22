@@ -3,9 +3,9 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 
 import packageJson from '../../package.json' with { type: 'json' };
-import { createBurnPassConnection, describeFailure, type BurnPassConnection } from '../cli.ts';
+import { CommandError, createBurnPassConnection, describeFailure, type BurnPassConnection } from '../cli.ts';
 import { describeExpiry, EXPIRY_OPTIONS } from '../expiry.ts';
-import { describeSavedFile, ExistingFileError, readFileDestination } from '../revealDestination.ts';
+import { describeSavedFile, readFileDestination } from '../revealDestination.ts';
 import { readSecretFile } from '../secretInput.ts';
 import {
     cancelSecretRequest,
@@ -50,7 +50,7 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
             runTool(async () => {
                 const realPath = await allowedFolders.resolveFileToRead(path);
                 const secret = await readSecretFile(
-                    key ? { kind: 'envFile', path: realPath, key } : { kind: 'file', path: realPath },
+                    key === undefined ? { kind: 'file', path: realPath } : { kind: 'envFile', path: realPath, key },
                 );
 
                 return describeSharedSecret(await shareSecret({ secret, passphrase: '', expiresIn }, connection));
@@ -186,7 +186,7 @@ const runTool = async (useTool: () => Promise<string>): Promise<CallToolResult> 
     try {
         return { content: [{ type: 'text', text: await useTool() }] };
     } catch (error) {
-        const text = error instanceof ExistingFileError ? error.describeForMcp() : describeFailure(error);
+        const text = error instanceof CommandError ? error.messageForMcp : describeFailure(error);
 
         return { content: [{ type: 'text', text }], isError: true };
     }

@@ -4,6 +4,7 @@ import { parseEnv } from 'node:util';
 
 import { CommandError, type Cli } from './cli.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
+import { EMPTY_KEY_MESSAGE } from './inputMessages.ts';
 import type { Terminal } from './terminal.ts';
 import type { UnsavedTexts } from './unsavedTexts.ts';
 
@@ -12,12 +13,11 @@ export type FileDestination = { kind: 'file'; path: string } | { kind: 'envFile'
 export type RevealedText = { kind: 'secret' | 'reply'; text: string };
 
 export class ExistingFileError extends CommandError {
-    constructor(readonly path: string) {
-        super(`${path} already exists. Use a new file name, or add --as NAME to add the secret to it as NAME.`);
-    }
-
-    describeForMcp(): string {
-        return `${this.path} already exists. Use a new file name, or give a key to add the secret to it.`;
+    constructor(path: string) {
+        super(
+            `${path} already exists. Use a new file name, or add --as NAME to add the secret to it as NAME.`,
+            `${path} already exists. Use a new file name, or give a key to add the secret to it.`,
+        );
     }
 }
 
@@ -37,6 +37,9 @@ const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const readFileDestination = (path: string, key: string | undefined): FileDestination => {
     if (key === undefined) {
         return { kind: 'file', path };
+    }
+    if (key.trim() === '') {
+        throw new CommandError(EMPTY_KEY_MESSAGE);
     }
     if (!ENV_KEY_PATTERN.test(key)) {
         throw new CommandError(
@@ -267,8 +270,9 @@ const saveToEnvFile = async (path: string, key: string, revealedText: string): P
             () => true,
             () => false,
         );
+        const isUnchanged = wasPutBack || (await readEnvFileContents(path).catch(() => null)) === existingContents;
 
-        throw wasPutBack ? error : new EnvFileIncompleteError(path);
+        throw isUnchanged ? error : new EnvFileIncompleteError(path);
     });
 };
 
