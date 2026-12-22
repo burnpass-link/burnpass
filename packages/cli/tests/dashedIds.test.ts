@@ -94,7 +94,7 @@ test("a dashed id that is the value of an option is that option's value, not the
     const refused = await runBurnPassInTest(['reveal', '--save-to', DASHED_IDS[0], 'abc123'], { env: fixture.env });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toContain('--save-to needs a value after it.');
+    expect(refused.notices).toContain("--save-to can't take a value that starts with a dash.");
 });
 
 test('two dashed ids are refused as too many', async () => {

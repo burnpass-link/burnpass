@@ -8,7 +8,7 @@ import {
     type ShareLink,
 } from '@burnpass/crypto';
 
-import { ApiRequestError, RevealAnswerLostError } from './burnPassClient.ts';
+import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
 import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
 import { readPastedLink, refuseLink } from './pastedLinks.ts';
@@ -71,7 +71,10 @@ export const revealSecret = async (
         .catch(async (error: unknown) => {
             if (error instanceof RevealAnswerLostError) {
                 await forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId));
-                throw new CommandError(SECRET_LOST_IN_TRANSIT_MESSAGE);
+                throw new CommandError(SECRET_CUT_OFF_MESSAGE);
+            }
+            if (error instanceof ConnectionClosedBeforeAnswerError) {
+                throw new CommandError(describeSecretConnectionClosed(error.host));
             }
 
             return rethrowAsRevealFailure(error);
@@ -87,8 +90,11 @@ export const revealSecret = async (
     );
 };
 
-const SECRET_LOST_IN_TRANSIT_MESSAGE =
-    'The connection dropped while opening the secret, and it can only be opened once. Ask the sender for a new link.';
+const SECRET_CUT_OFF_MESSAGE =
+    "The server's response was cut off before the full secret arrived. The secret has already been deleted from the server, so ask the sender for a new link.";
+
+const describeSecretConnectionClosed = (host: string): string =>
+    `The connection to ${host} closed before it answered, so the secret may already be deleted. Try again. If it's no longer available, ask the sender for a new link.`;
 
 export const SECRET_DESTROYED_MESSAGE = 'Your secret is deleted and the link no longer works.';
 

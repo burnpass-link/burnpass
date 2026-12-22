@@ -41,6 +41,20 @@ export class UnreachableServerError extends Error {
 
 export class RevealAnswerLostError extends Error {}
 
+export class ConnectionClosedBeforeAnswerError extends Error {
+    constructor(readonly host: string) {
+        super(`The connection to ${host} closed before it answered.`);
+    }
+}
+
+const CONNECTION_CLOSED_CODES = new Set(['UND_ERR_SOCKET', 'ECONNRESET']);
+
+const hasConnectionClosed = (error: unknown): boolean => {
+    const code = (error as { cause?: { code?: string } } | null)?.cause?.code;
+
+    return code !== undefined && CONNECTION_CLOSED_CODES.has(code);
+};
+
 export class ApiRequestError extends Error {
     constructor(
         message: string,
@@ -78,7 +92,7 @@ export const createBurnPassClient = (origin: string) => {
     const sendRequest = async (
         method: 'GET' | 'POST' | 'DELETE',
         path: string,
-        { body, manageToken }: { body?: object; manageToken?: string } = {},
+        { body, manageToken, opensOnce = false }: { body?: object; manageToken?: string; opensOnce?: boolean } = {},
     ): Promise<Response> => {
         const response = await fetch(`${origin}/api${path}`, {
             method,
@@ -89,8 +103,12 @@ export const createBurnPassClient = (origin: string) => {
                 ...(body ? { 'Content-Type': 'application/json' } : {}),
             },
             ...(body ? { body: JSON.stringify(body) } : {}),
-        }).catch(() => {
-            throw new UnreachableServerError(new URL(origin).host);
+        }).catch((error: unknown) => {
+            const host = new URL(origin).host;
+
+            throw opensOnce && hasConnectionClosed(error)
+                ? new ConnectionClosedBeforeAnswerError(host)
+                : new UnreachableServerError(host);
         });
 
         if (!response.ok) {
@@ -135,6 +153,7 @@ export const createBurnPassClient = (origin: string) => {
         revealSecret: async (secretId: string, { passphraseProof, keyCheck }: SecretProof): Promise<EncryptedText> => {
             const response = await sendRequest('POST', `/secrets/${secretId}/reveal`, {
                 body: { passphrase_proof: passphraseProof, key_check: keyCheck },
+                opensOnce: true,
             });
             const { ciphertext, iv } = await readRevealAnswer(response, ['ciphertext', 'iv']);
 
@@ -171,6 +190,7 @@ export const createBurnPassClient = (origin: string) => {
             const response = await sendRequest('POST', `/secret-requests/${secretRequestId}/reply/reveal`, {
                 body: {},
                 manageToken,
+                opensOnce: true,
             });
             const { ciphertext, iv, public_key } = await readRevealAnswer(response, ['ciphertext', 'iv', 'public_key']);
 

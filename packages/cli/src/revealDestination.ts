@@ -23,7 +23,11 @@ export class ExistingFileError extends CommandError {
 
 class UnquotableEnvValueError extends Error {}
 
-class EnvFileIncompleteError extends Error {}
+class EnvFileIncompleteError extends Error {
+    constructor(readonly path: string) {
+        super('The .env file may be incomplete.');
+    }
+}
 
 export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | FileDestination;
 
@@ -132,7 +136,7 @@ const writeToFileDestination = async (revealedText: string, destination: FileDes
 
 const describeFileSaveFailure = (path: string, keptPath: string, failure: unknown): string => {
     if (failure instanceof EnvFileIncompleteError) {
-        return `Couldn't save the secret to ${path}, and the file may be incomplete. The secret has been saved to ${keptPath} instead.`;
+        return `Couldn't save the secret to ${path}, and the file may be incomplete. The secret has been saved to ${keptPath} instead. Copy it, then delete ${keptPath}.`;
     }
 
     return `Couldn't save the secret to ${path}. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`;
@@ -141,6 +145,19 @@ const describeFileSaveFailure = (path: string, keptPath: string, failure: unknow
 const LOST_MESSAGE_BY_KIND: Record<RevealedText['kind'], string> = {
     secret: "The secret was opened but couldn't be saved. Ask the sender for a new link.",
     reply: "The reply was opened but couldn't be saved. Create a new request and ask them to reply again.",
+};
+
+const LOST_WITH_INCOMPLETE_FILE_MESSAGE_BY_KIND: Record<RevealedText['kind'], (path: string) => string> = {
+    secret: (path) =>
+        `The secret was opened but couldn't be saved, and ${path} may be incomplete. Ask the sender for a new link.`,
+    reply: (path) =>
+        `The reply was opened but couldn't be saved, and ${path} may be incomplete. Create a new request and ask them to reply again.`,
+};
+
+const describeLostText = (kind: RevealedText['kind'], failure: unknown): string => {
+    return failure instanceof EnvFileIncompleteError
+        ? LOST_WITH_INCOMPLETE_FILE_MESSAGE_BY_KIND[kind](failure.path)
+        : LOST_MESSAGE_BY_KIND[kind];
 };
 
 const keepTextWhenSavingFails = async (
@@ -159,7 +176,7 @@ const keepTextWhenSavingFails = async (
     }
 
     const keptPath = await unsavedTexts.keep(revealed.text).catch(() => {
-        throw new CommandError(LOST_MESSAGE_BY_KIND[revealed.kind]);
+        throw new CommandError(describeLostText(revealed.kind, failure.error));
     });
 
     throw new CommandError(describeKept(keptPath, failure.error));
@@ -251,7 +268,7 @@ const saveToEnvFile = async (path: string, key: string, revealedText: string): P
             () => false,
         );
 
-        throw wasPutBack ? error : new EnvFileIncompleteError();
+        throw wasPutBack ? error : new EnvFileIncompleteError(path);
     });
 };
 

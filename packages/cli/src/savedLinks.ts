@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { access, chmod, constants, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, constants, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -53,6 +53,10 @@ const isMissingPathError = (error: NodeJS.ErrnoException): boolean => {
     return error.code === 'ENOENT' || error.code === 'ENOTDIR';
 };
 
+const isPermissionError = (error: NodeJS.ErrnoException): boolean => {
+    return error.code === 'EACCES' || error.code === 'EPERM';
+};
+
 const doesPathExist = (path: string): Promise<boolean> =>
     access(path).then(
         () => true,
@@ -76,17 +80,37 @@ const withoutExpired = <Saved extends { expiresAt: string }>(
 export const createSavedLinks = (path: string) => {
     const lockPath = `${path}.lock`;
 
-    const throwUnreadable = (): never => {
+    const throwDamaged = (): never => {
         throw new SavedLinksFileError(`The file ${path} is damaged, so BurnPass can't read your saved links.`);
     };
 
+    const throwUnreadable = (): never => {
+        throw new SavedLinksFileError(
+            `Can't read ${path}. Check the permissions of the file and its folder, then try again.`,
+        );
+    };
+
     const throwUnwritable = (): never => {
-        throw new SavedLinksFileError(`Can't write to ${path}. Check the file's permissions and try again.`);
+        throw new SavedLinksFileError(
+            `Can't write to ${path}. Check the permissions of the file and its folder, then try again.`,
+        );
+    };
+
+    const throwDiskFull = (): never => {
+        throw new SavedLinksFileError(`Can't write to ${path} because the disk is full.`);
+    };
+
+    const throwWriteFailure = (error: NodeJS.ErrnoException): never => {
+        return error.code === 'ENOSPC' ? throwDiskFull() : throwUnwritable();
+    };
+
+    const throwReadFailure = (error: NodeJS.ErrnoException): never => {
+        return isPermissionError(error) ? throwUnreadable() : throwDamaged();
     };
 
     const readSavedLinks = async (): Promise<SavedLinksFile> => {
         const contents = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-            return isMissingPathError(error) ? null : throwUnreadable();
+            return isMissingPathError(error) ? null : throwReadFailure(error);
         });
 
         if (contents === null) {
@@ -101,7 +125,7 @@ export const createSavedLinks = (path: string) => {
             }
         })();
 
-        return isSavedLinksFile(savedLinks) ? savedLinks : throwUnreadable();
+        return isSavedLinksFile(savedLinks) ? savedLinks : throwDamaged();
     };
 
     const ensureFileCanBeWritten = async (): Promise<void> => {
@@ -140,14 +164,18 @@ export const createSavedLinks = (path: string) => {
         try {
             const { secrets, secretRequests } = change(await readSavedLinks());
             const unexpired = { secrets: withoutExpired(secrets), secretRequests: withoutExpired(secretRequests) };
-            const temporaryPath = `${path}.${randomUUID().slice(0, 8)}.tmp`;
+            const targetPath = await realpath(path).catch(() => path);
+            const temporaryPath = `${targetPath}.${randomUUID().slice(0, 8)}.tmp`;
+            const deleteTemporaryFile = (error: NodeJS.ErrnoException) =>
+                rm(temporaryPath, { force: true })
+                    .catch(() => undefined)
+                    .then(() => throwWriteFailure(error));
 
-            await writeFile(temporaryPath, JSON.stringify(unexpired, null, 4), { mode: 0o600 });
-            await rename(temporaryPath, path).catch(async () => {
-                await rm(temporaryPath, { force: true });
-                return throwUnwritable();
-            });
-            await chmod(path, 0o600);
+            await writeFile(temporaryPath, JSON.stringify(unexpired, null, 4), { mode: 0o600 }).catch(
+                deleteTemporaryFile,
+            );
+            await rename(temporaryPath, targetPath).catch(deleteTemporaryFile);
+            await chmod(targetPath, 0o600).catch(throwWriteFailure);
         } finally {
             await rm(lockPath, { recursive: true, force: true }).catch(() => undefined);
         }

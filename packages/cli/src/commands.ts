@@ -63,6 +63,11 @@ const REVEAL_OPTIONS = {
     'passphrase-env': { type: 'string' },
 } as const;
 
+const SHARE_TAKES_NOTHING_MESSAGE =
+    "share doesn't take anything after it. To share a secret, type it when asked, pipe it in, or use --env or --file.";
+const PASSPHRASE_TAKES_NOTHING_MESSAGE =
+    "share doesn't take anything after it. --passphrase asks for the passphrase when you run it. Use --passphrase-env NAME to read it from an environment variable.";
+
 const DASHED_ID_PATTERN = /^-[A-Za-z0-9_-]{21}$/;
 
 const HELP_HINT = 'Run burnpass help to see the options.';
@@ -104,9 +109,7 @@ const runShare: Command = async (args, terminal) => {
     });
 
     if (positionals.length > 0) {
-        throw new CommandError(
-            "share doesn't take anything after it. To share a secret, type it when asked, pipe it in, or use --env or --file.",
-        );
+        throw new CommandError(options.passphrase ? PASSPHRASE_TAKES_NOTHING_MESSAGE : SHARE_TAKES_NOTHING_MESSAGE);
     }
 
     const secretSource = readSecretSource(options);
@@ -137,10 +140,11 @@ const runDestroy: Command = async (args, terminal) => {
 };
 
 const runRequest: Command = async (args, terminal) => {
-    const { values: options, positionals } = parseOptions(args, {
-        name: { type: 'string' },
-        expires: { type: 'string' },
-    });
+    const { values: options, positionals } = parseOptions(
+        args,
+        { name: { type: 'string' }, expires: { type: 'string' } },
+        { mayBeEmpty: ['name'] },
+    );
 
     const label = readRequestLabel(positionals);
     const requested = await requestSecret(
@@ -243,20 +247,76 @@ const readDashedIdsAfterTheOptions = (args: string[], knownOptions: OptionTypes)
 };
 
 const isLongOptionWaitingForValue = (arg: string | undefined, knownOptions: OptionTypes): boolean => {
-    const name = arg?.startsWith('--') ? arg.slice(2).split('=')[0] : null;
+    const name = arg === undefined ? null : readLongOptionName(arg);
 
     return name !== null && knownOptions[name]?.type === 'string' && !arg?.includes('=');
 };
 
-const parseOptions = <Options extends ParseArgsOptionsConfig>(args: string[], options: Options) => {
-    const parsed = parseArgs({ args, allowPositionals: true, options });
-    const emptyOption = Object.entries(parsed.values).find(([, value]) => [value].flat().includes(''));
+const parseOptions = <Options extends ParseArgsOptionsConfig>(
+    args: string[],
+    options: Options,
+    { mayBeEmpty = [] }: { mayBeEmpty?: string[] } = {},
+) => {
+    refuseUnusableOptionValues(args, options, mayBeEmpty);
 
-    if (emptyOption) {
-        throw new CommandError(`--${emptyOption[0]} needs a value after it. ${HELP_HINT}`);
+    return parseArgs({ args, allowPositionals: true, options });
+};
+
+const refuseUnusableOptionValues = (
+    args: string[],
+    options: ParseArgsOptionsConfig,
+    optionsThatMayBeEmpty: string[],
+): void => {
+    for (let index = 0; index < args.length; index++) {
+        const name = readStringOptionName(args[index], options);
+
+        if (args[index] === '--') {
+            return;
+        }
+        if (name === null) {
+            continue;
+        }
+
+        const isValueInline = args[index].includes('=');
+        const value = isValueInline ? args[index].slice(args[index].indexOf('=') + 1) : args[index + 1];
+        const isValueMissing = value === undefined || (!isValueInline && isKnownOption(value, options));
+
+        if (isValueMissing) {
+            throw new CommandError(`--${name} needs a value after it. ${HELP_HINT}`);
+        }
+
+        const typedValue = value ?? '';
+        const isEmptyButNeeded = typedValue === '' && !optionsThatMayBeEmpty.includes(name);
+        const isDashedValue = !isValueInline && isDashedWord(typedValue);
+
+        if (isEmptyButNeeded) {
+            throw new CommandError(`--${name} is empty. It needs a value. ${HELP_HINT}`);
+        }
+        if (isDashedValue) {
+            throw new CommandError(
+                `--${name} can't take a value that starts with a dash. Write --${name}=${typedValue} instead.`,
+            );
+        }
+        index += isValueInline ? 0 : 1;
     }
+};
 
-    return parsed;
+const readStringOptionName = (arg: string, options: ParseArgsOptionsConfig): string | null => {
+    const name = readLongOptionName(arg);
+
+    return name !== null && options[name]?.type === 'string' ? name : null;
+};
+
+const isKnownOption = (arg: string, options: ParseArgsOptionsConfig): boolean => {
+    const name = readLongOptionName(arg);
+
+    return name !== null && name in options;
+};
+
+const isDashedWord = (arg: string): boolean => arg.startsWith('-') && arg !== '-';
+
+const readLongOptionName = (arg: string): string | null => {
+    return arg.startsWith('--') ? arg.slice(2).split('=')[0] : null;
 };
 
 const readSingleArgument = (
@@ -363,9 +423,6 @@ const describeArgumentError = (error: ArgumentError): string => {
     if (isUnknownOption(error)) {
         return `There's no option ${optionName}. ${HELP_HINT}`;
     }
-    if (isOptionMissingItsValue(error)) {
-        return `${optionName} needs a value after it. ${HELP_HINT}`;
-    }
     if (isOptionGivenAValueItDoesNotTake(error)) {
         return `${optionName} doesn't take a value. ${HELP_HINT}`;
     }
@@ -374,13 +431,6 @@ const describeArgumentError = (error: ArgumentError): string => {
 };
 
 const isUnknownOption = (error: ArgumentError): boolean => error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION';
-
-const isOptionMissingItsValue = (error: ArgumentError): boolean => {
-    return (
-        error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' &&
-        (error.message.includes('argument missing') || error.message.includes('is ambiguous'))
-    );
-};
 
 const isOptionGivenAValueItDoesNotTake = (error: ArgumentError): boolean => {
     return error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && error.message.includes('does not take an argument');

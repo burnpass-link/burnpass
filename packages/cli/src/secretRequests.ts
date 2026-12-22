@@ -10,7 +10,7 @@ import {
     type ReplyLink,
 } from '@burnpass/crypto';
 
-import { ApiRequestError, RevealAnswerLostError } from './burnPassClient.ts';
+import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
 import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
 import { readPastedLink, refuseLink, type LinkCommand, type PastedLink } from './pastedLinks.ts';
@@ -70,8 +70,10 @@ export const SECRET_REQUEST_CANCELLED_MESSAGE = 'Cancelled the request. Nobody c
 
 type ReplySource = Extract<PastedLink, { kind: 'replyLink' | 'id' }>;
 
-const REPLY_LOST_IN_TRANSIT_MESSAGE =
-    'The connection dropped while opening the reply, and it can only be opened once. Create a new request.';
+const REPLY_CUT_OFF_MESSAGE =
+    "The server's response was cut off before the full reply arrived. The reply has already been deleted from the server, so create a new request.";
+const describeReplyConnectionClosed = (host: string): string =>
+    `The connection to ${host} closed before it answered, so the reply may already be deleted. Try again. If it's no longer available, create a new request.`;
 const NO_REQUEST_TO_OPEN_MESSAGE =
     "This computer didn't make a request with that ID. Run this on the computer that ran burnpass request, or use the link you were sent.";
 const NO_REQUEST_TO_CANCEL_MESSAGE =
@@ -146,7 +148,10 @@ const revealReplyAndSave = async (
         .catch(async (error: unknown) => {
             if (error instanceof RevealAnswerLostError) {
                 await forgetRequest();
-                throw new CommandError(REPLY_LOST_IN_TRANSIT_MESSAGE);
+                throw new CommandError(REPLY_CUT_OFF_MESSAGE);
+            }
+            if (error instanceof ConnectionClosedBeforeAnswerError) {
+                throw new CommandError(describeReplyConnectionClosed(error.host));
             }
 
             throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;

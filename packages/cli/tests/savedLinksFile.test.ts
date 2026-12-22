@@ -1,5 +1,5 @@
 import { readRequestLink } from '@burnpass/crypto';
-import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vite-plus/test';
 
@@ -60,7 +60,9 @@ test.each(SHARE_AND_REQUEST)(
         const refused = await runBurnPassInTest([...args], { env: fixture.env, stdin: 'staging-db-password' });
 
         expect(refused.exitCode).toBe(1);
-        expect(refused.notices).toBe(`Can't write to ${savedLinksFile()}. Check the file's permissions and try again.`);
+        expect(refused.notices).toBe(
+            `Can't write to ${savedLinksFile()}. Check the permissions of the file and its folder, then try again.`,
+        );
         expect(fixture.burnPass.requests).toEqual([]);
     },
 );
@@ -183,7 +185,7 @@ test.each(['cut off', 'not json'] as const)(
 
         expect(revealed.exitCode).toBe(1);
         expect(revealed.notices).toBe(
-            'The connection dropped while opening the secret, and it can only be opened once. Ask the sender for a new link.',
+            "The server's response was cut off before the full secret arrived. The secret has already been deleted from the server, so ask the sender for a new link.",
         );
         expect(revealed.output).toBe('');
         expect((await readSavedLinksFile()).secrets).toEqual({});
@@ -201,7 +203,7 @@ test.each(['cut off', 'not json'] as const)(
 
         expect(revealed.exitCode).toBe(1);
         expect(revealed.notices).toBe(
-            'The connection dropped while opening the reply, and it can only be opened once. Create a new request.',
+            "The server's response was cut off before the full reply arrived. The reply has already been deleted from the server, so create a new request.",
         );
         expect((await readSavedLinksFile()).secretRequests).toEqual({});
     },
@@ -277,4 +279,70 @@ test('the config folder made for saved links is private to this user', async () 
     await fixture.shareSecret();
 
     expect((await stat(configFolder())).mode & 0o777).toBe(0o700);
+});
+
+test('a saved links file nobody may read says it is a permissions problem, not damage', async () => {
+    await writeSavedLinksFile('{"secrets":{},"secretRequests":{}}');
+    await chmod(savedLinksFile(), 0o000);
+
+    const refused = await runBurnPassInTest(['destroy', 'abc123'], { env: fixture.env });
+
+    expect(refused.notices).toBe(
+        `Can't read ${savedLinksFile()}. Check the permissions of the file and its folder, then try again.`,
+    );
+});
+
+test('a saved links file that is really a folder is called damaged', async () => {
+    await mkdir(savedLinksFile(), { recursive: true });
+
+    const refused = await runBurnPassInTest(['destroy', 'abc123'], { env: fixture.env });
+
+    expect(refused.notices).toBe(`The file ${savedLinksFile()} is damaged, so BurnPass can't read your saved links.`);
+});
+
+test('a saved links file that is a link keeps being a link and the file it points to is updated', async () => {
+    const realFile = join(fixture.workDirectory, 'real-links.json');
+    await mkdir(configFolder(), { recursive: true });
+    await writeFile(realFile, '{"secrets":{},"secretRequests":{}}');
+    await symlink(realFile, savedLinksFile());
+
+    await fixture.shareSecret();
+
+    expect((await lstat(savedLinksFile())).isSymbolicLink()).toBe(true);
+    expect(Object.keys(JSON.parse(await readFile(realFile, 'utf8')).secrets)).toHaveLength(1);
+});
+
+test('a reply whose connection closes before any answer says it may already be deleted and keeps the saved link', async () => {
+    const { requestLink, secretRequestId } = await fixture.requestSecret();
+    await fixture.replyTo(requestLink, 'sk_live_51Hx');
+    fixture.burnPass.behaviour.revealAnswer = 'closed';
+
+    const revealed = await runBurnPassInTest(['reveal', secretRequestId, '--print'], { env: fixture.env });
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toBe(
+        `The connection to ${new URL(fixture.burnPass.origin).host} closed before it answered, so the reply may already be deleted. Try again. If it's no longer available, create a new request.`,
+    );
+    expect(Object.keys((await readSavedLinksFile()).secretRequests)).toEqual([secretRequestId]);
+});
+
+test('a secret whose connection closes before any answer says it may already be deleted and keeps the saved link', async () => {
+    const shareLink = await fixture.shareSecret();
+    fixture.burnPass.behaviour.revealAnswer = 'closed';
+
+    const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
+
+    expect(revealed.notices).toBe(
+        `The connection to ${new URL(fixture.burnPass.origin).host} closed before it answered, so the secret may already be deleted. Try again. If it's no longer available, ask the sender for a new link.`,
+    );
+    expect(Object.keys((await readSavedLinksFile()).secrets)).toHaveLength(1);
+});
+
+test('a server that refuses the reveal connection is still reported as unreachable', async () => {
+    const shareLink = await fixture.shareSecret();
+    await fixture.burnPass.stop();
+
+    const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
+
+    expect(revealed.notices).toContain(`Couldn't reach ${new URL(fixture.burnPass.origin).host}.`);
 });
