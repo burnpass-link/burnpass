@@ -31,12 +31,14 @@ let workerPath: string;
 
 beforeAll(async () => {
     const folder = await mkdtemp(join(tmpdir(), 'burnpass-worker-'));
-    const { code } = await transformWithOxc(
-        await readFile(new URL('../src/savedLinks.ts', import.meta.url), 'utf8'),
-        'savedLinks.ts',
-    );
+    for (const name of ['savedLinks', 'savedLinksLock', 'savedLinksMessages']) {
+        const { code } = await transformWithOxc(
+            await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8'),
+            `${name}.ts`,
+        );
 
-    await writeFile(join(folder, 'savedLinks.mjs'), code);
+        await writeFile(join(folder, `${name}.mjs`), code.replace(/\.ts(['"])/g, '.mjs$1'));
+    }
     workerPath = join(folder, 'worker.mjs');
     await writeFile(workerPath, WORKER);
 });
