@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { lstat, readlink, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, parse, relative, resolve } from 'node:path';
 
@@ -45,12 +45,9 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
         },
         resolveFileToWrite: async (path) => {
             refuseEmptyPath(path);
-            const absolutePath = resolve(projectFolder, path);
-            const realPath =
-                (await realpath(absolutePath).catch(() => null)) ??
-                resolve(await resolveExistingFolder(dirname(absolutePath), path), basename(absolutePath));
+            const landingPath = await findWhereWriteLands(resolve(projectFolder, path), path, folders);
 
-            return ensureIsInsideAllowedFolders(path, realPath);
+            return ensureIsInsideAllowedFolders(path, landingPath);
         },
     };
 };
@@ -77,10 +74,26 @@ const resolveAllowedFolder = async (folder: string): Promise<string> => {
     return realFolder;
 };
 
-const resolveExistingFolder = async (folder: string, requestedPath: string): Promise<string> => {
-    return realpath(folder).catch(() => {
-        throw new CommandError(describeMissingFolderForPath(requestedPath));
-    });
+const MAX_LINKS_TO_FOLLOW = 40;
+
+const findWhereWriteLands = async (path: string, requestedPath: string, folders: string[]): Promise<string> => {
+    let current = path;
+
+    for (let followed = 0; followed <= MAX_LINKS_TO_FOLLOW; followed++) {
+        const realFolder = await realpath(dirname(current)).catch(() => {
+            throw new CommandError(describeMissingFolderForPath(requestedPath));
+        });
+        const candidate = resolve(realFolder, basename(current));
+        const found = await lstat(candidate).catch(() => null);
+
+        if (!found?.isSymbolicLink()) {
+            return candidate;
+        }
+
+        current = resolve(realFolder, await readlink(candidate));
+    }
+
+    throw new CommandError(describeOutsideAllowedFolders(requestedPath, folders));
 };
 
 const isInsideFolder = (path: string, folder: string): boolean => {

@@ -13,13 +13,13 @@ export const describeServerProblem = (status: number): string =>
 
 export const describeUnexpectedStatus = (status: number): string => `The server returned HTTP ${status}.`;
 
-const LONG_TOKEN_PATTERN = /[A-Za-z0-9_-]{30,}/g;
+const LONG_UNBROKEN_TEXT_PATTERN = /[A-Za-z0-9_-]{30,}/g;
 const LINK_FRAGMENT_PATTERN = /#\S*/g;
-const MAX_ORIGINAL_LENGTH = 200;
+const MAX_UNEXPECTED_ERROR_CHARACTERS = 200;
 
-export const describeUnexpectedError = (original: string): string => {
-    const [firstLine = ''] = original.split('\n');
-    const withoutSecrets = firstLine.replace(LINK_FRAGMENT_PATTERN, '').replace(LONG_TOKEN_PATTERN, '…');
+export const describeUnexpectedError = (errorMessage: string): string => {
+    const [firstLine = ''] = errorMessage.split('\n');
+    const withoutSecrets = firstLine.replace(LINK_FRAGMENT_PATTERN, '').replace(LONG_UNBROKEN_TEXT_PATTERN, '…');
 
-    return `Unexpected error: ${withoutSecrets.slice(0, MAX_ORIGINAL_LENGTH)}`;
+    return `Unexpected error: ${withoutSecrets.slice(0, MAX_UNEXPECTED_ERROR_CHARACTERS)}`;
 };

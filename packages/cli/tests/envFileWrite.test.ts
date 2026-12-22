@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 
+import type { CommandError } from '../src/commandError.ts';
+
 const writes = vi.hoisted(() => ({
     outcomes: [] as ('cut' | 'fail' | 'ok')[],
     failingPathPart: '',
@@ -278,4 +280,32 @@ test('a .env file that could not be written and could not be put back says it ma
 
     expect(await readFile(envFile, 'utf8')).not.toBe(OLD_ENV_FILE);
     expect(failure?.message).toContain('the file may be incomplete');
+});
+
+const saveReplyLosingTheKeptText = async (outcomes: ('cut' | 'fail' | 'ok')[]) => {
+    writes.failingPathPart = '.env';
+    writes.outcomes = outcomes;
+    writes.isKeepingTextFailing = true;
+
+    return saveToFileDestination(
+        { kind: 'reply', text: 'sk_live_51Hx' },
+        { kind: 'envFile', path: envFile, key: 'STRIPE_API_KEY' },
+        createUnsavedTexts(configFolder),
+    ).then(
+        () => {
+            throw new Error('The reply was saved.');
+        },
+        (error: unknown) => error as CommandError,
+    );
+};
+
+test.each([
+    ['a reply lost after a clean put-back', ['cut', 'ok'] as ('cut' | 'fail' | 'ok')[]],
+    ['a reply lost with a .env file that may be incomplete', ['cut', 'fail'] as ('cut' | 'fail' | 'ok')[]],
+])('%s tells an AI tool the reply is gone and to make a new request with request_secret', async (_, outcomes) => {
+    const failure = await saveReplyLosingTheKeptText(outcomes);
+
+    expect(failure.messageForMcp).toContain('request_secret');
+    expect(failure.messageForMcp).not.toContain('Create a new request');
+    expect(failure.message).not.toContain('request_secret');
 });

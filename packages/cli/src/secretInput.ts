@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
-import { CommandError, refuseWith } from './commandError.ts';
+import { CommandError, createCommandError } from './commandError.ts';
 import {
     describeEmptyVariable,
     describeFileNotFound,
@@ -104,7 +104,7 @@ const readPassphraseVariable = (name: string, env: NodeJS.ProcessEnv): string =>
 
 const readEnvFileKey = async (path: string, key: string): Promise<string> => {
     if (key.trim() === '') {
-        throw refuseWith(EMPTY_SHARE_KEY_MESSAGE);
+        throw createCommandError(EMPTY_SHARE_KEY_MESSAGE);
     }
 
     const variable = parseEnv(await readFileContents(path))[key];

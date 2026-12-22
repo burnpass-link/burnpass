@@ -12,4 +12,4 @@ export class CommandError extends Error {
     }
 }
 
-export const refuseWith = ({ cli, mcp }: AudienceMessage): CommandError => new CommandError(cli, mcp);
+export const createCommandError = ({ cli, mcp }: AudienceMessage): CommandError => new CommandError(cli, mcp);

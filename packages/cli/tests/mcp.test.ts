@@ -372,7 +372,7 @@ test('each tool names its own input when the id is not valid', async () => {
     expect(saved.text).toContain('secret_request_id');
 });
 
-test('a reply that is cut off after it was asked for tells the agent to call the tool again, not to run the CLI', async () => {
+test('a reply whose connection closed before the answer tells an AI tool to call save_reply_to_file again, not to run the CLI', async () => {
     const requested = await callTool('request_secret', { label: 'Stripe API key' });
     const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
     burnPass.behaviour.revealAnswer = 'closed';
@@ -383,3 +383,89 @@ test('a reply that is cut off after it was asked for tells the agent to call the
     expect(saved.text).toContain('save_reply_to_file');
     expect(saved.text).not.toContain('burnpass reveal');
 });
+
+test('a reply that was cut off after it was deleted tells an AI tool to make a new request with request_secret', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+    burnPass.behaviour.revealAnswer = 'cut off';
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'key.txt' });
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).toContain('request_secret');
+    expect(saved.text).not.toContain('burnpass');
+    expect(burnPass.secretRequests.has(secretRequestId)).toBe(false);
+});
+
+test('a reply that cannot be decrypted tells an AI tool to make a new request with request_secret', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const { secretRequestId } = readRequestLink(findLink(requested.text, 'Request link'))!;
+    burnPass.secretRequests.get(secretRequestId)!.reply = {
+        ciphertext: 'AAAA',
+        iv: 'AAAAAAAAAAAAAAAA',
+        public_key: 'AAAA',
+    } as never;
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'key.txt' });
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).toContain('request_secret');
+    expect(saved.text).not.toContain('burnpass');
+});
+
+test('a label of more than 80 characters is refused and nothing is requested', async () => {
+    const refused = await callTool('request_secret', { label: 'a'.repeat(81) });
+
+    expect(refused.isError).toBe(true);
+    expect(burnPass.secretRequests.size).toBe(0);
+});
+
+test('a save with a key does not write outside the project folder through a link to a file that does not exist yet', async () => {
+    const outsideFile = join(workDirectory, 'outside', 'planted.env');
+    await mkdir(join(workDirectory, 'outside'));
+    await symlink(outsideFile, join(projectFolder, 'link.env'));
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+
+    const saved = await callTool('save_reply_to_file', {
+        secret_request_id: secretRequestId,
+        path: 'link.env',
+        key: 'STRIPE_KEY',
+    });
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).toContain('outside the folders');
+    expect(await readFile(outsideFile, 'utf8').catch(() => null)).toBeNull();
+    expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
+});
+
+test('a link to a file that does not exist yet inside the project folder is still written', async () => {
+    await symlink(join(projectFolder, 'real.env'), join(projectFolder, 'link.env'));
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+
+    const saved = await callTool('save_reply_to_file', {
+        secret_request_id: secretRequestId,
+        path: 'link.env',
+        key: 'STRIPE_KEY',
+    });
+
+    expect(saved.isError).toBe(false);
+    expect(parseEnv(await readFile(join(projectFolder, 'real.env'), 'utf8')).STRIPE_KEY).toBe('sk_live_51Hx');
+});
+
+test.each([['cancel_secret_request'], ['save_reply_to_file']])(
+    '%s given a reply link with its keys cut off tells the AI tool which id to use, not to copy the link again',
+    async (tool) => {
+        const { secretRequestId } = readRequestLink(
+            findLink((await callTool('request_secret', { label: 'Stripe API key' })).text, 'Request link'),
+        )!;
+        const cutOffLink = `${burnPass.origin}/r/${secretRequestId}/reply#cut`;
+
+        const refused = await callTool(tool, { secret_request_id: cutOffLink, path: 'key.txt' });
+
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain('request_secret');
+        expect(refused.text).not.toContain('Copy the whole link');
+    },
+);

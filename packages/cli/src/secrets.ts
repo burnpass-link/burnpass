@@ -21,7 +21,7 @@ import {
     SECRET_GONE_MESSAGE,
     SECRET_UNREADABLE_MESSAGE,
 } from './outcomeMessages.ts';
-import { readPastedLink, refuseLink } from './pastedLinks.ts';
+import { readPastedLink, createLinkError } from './pastedLinks.ts';
 import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
 import { forgetSavedLinkIfPossible } from './savedLinks.ts';
 import { readPassphraseToReveal, rejectEmptySecret, type PassphraseToRevealSource } from './secretInput.ts';
@@ -103,7 +103,7 @@ export const destroySecret = async (
     const secretId = readSecretId(shareLinkOrSecretId, origin);
     const saved = await savedLinks.secrets.find(secretId);
 
-    if (!saved) {
+    if (saved?.origin !== origin) {
         throw new CommandError(describeNoSecretFound(secretId));
     }
 
@@ -133,6 +133,6 @@ const readSecretId = (shareLinkOrSecretId: string, origin: string): string => {
         case 'id':
             return pasted.id;
         default:
-            throw refuseLink(pasted, origin, 'destroy');
+            throw createLinkError(pasted, origin, 'destroy');
     }
 };

@@ -97,3 +97,35 @@ test.each([
         await readFile(join(fixture.workDirectory, 'config', 'burnpass', 'links.json'), 'utf8').catch(() => ''),
     ).not.toContain('token');
 });
+
+const COMPLETE_STORED_ANSWER = { id: 'abc123', manage_token: 'token-1', expires_at: '2099-01-01T00:00:00Z' };
+
+test.each([
+    ['an expiry that is not a date', { ...COMPLETE_STORED_ANSWER, expires_at: 'soon' }],
+    ['an empty expiry', { ...COMPLETE_STORED_ANSWER, expires_at: '' }],
+    ['an empty manage token', { ...COMPLETE_STORED_ANSWER, manage_token: '' }],
+    ['an empty id', { ...COMPLETE_STORED_ANSWER, id: '' }],
+    ['an id with a slash', { ...COMPLETE_STORED_ANSWER, id: 'abc/123' }],
+    ['an id with a space', { ...COMPLETE_STORED_ANSWER, id: 'abc 123' }],
+])('a stored answer with %s shows no link and saves nothing', async (_, answer) => {
+    const origin = await startServerAnswering(201, answer);
+
+    const failed = await shareAgainst(origin);
+
+    expect(failed.exitCode).toBe(1);
+    expect(failed.output).toBe('');
+    expect(failed.notices).toContain('incomplete');
+    expect(
+        await readFile(join(fixture.workDirectory, 'config', 'burnpass', 'links.json')).catch(() => null),
+    ).toBeNull();
+});
+
+test('a stored answer that is complete shows a link and saves it', async () => {
+    const origin = await startServerAnswering(201, COMPLETE_STORED_ANSWER);
+
+    const shared = await shareAgainst(origin);
+
+    expect(shared.exitCode).toBe(0);
+    expect(shared.output).toContain('/s/abc123#');
+    expect(await readFile(join(fixture.workDirectory, 'config', 'burnpass', 'links.json'), 'utf8')).toContain('abc123');
+});

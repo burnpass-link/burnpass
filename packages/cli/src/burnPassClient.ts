@@ -104,13 +104,18 @@ interface StoredResponseBody {
     expires_at: string;
 }
 
+const LINK_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
 const isStoredResponseBody = (body: unknown): body is StoredResponseBody => {
-    return (
-        typeof body === 'object' &&
-        body !== null &&
-        hasTextFields(body, ['id', 'manage_token', 'expires_at']) &&
-        body.id !== ''
-    );
+    if (!hasTextFields(body, ['id', 'manage_token', 'expires_at'])) {
+        return false;
+    }
+
+    const isIdLinksCanCarry = LINK_ID_PATTERN.test(body.id);
+    const hasManageToken = body.manage_token !== '';
+    const expiresOnADate = !Number.isNaN(Date.parse(body.expires_at));
+
+    return isIdLinksCanCarry && hasManageToken && expiresOnADate;
 };
 
 interface FoundSecretResponseBody {

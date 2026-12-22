@@ -1,6 +1,6 @@
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 
-import { CommandError, refuseWith } from './commandError.ts';
+import { CommandError, createCommandError } from './commandError.ts';
 import {
     BLANK_LABEL_MESSAGE,
     describeNothingGiven,
@@ -27,7 +27,7 @@ export const REVEAL_OPTIONS = {
 
 const DASHED_ID_PATTERN = /^-[A-Za-z0-9_-]{21}$/;
 
-export const readDashedIdsAfterTheOptions = (args: string[], knownOptions: ParseArgsOptionsConfig): string[] => {
+export const moveDashedIdsAfterTheOptions = (args: string[], knownOptions: ParseArgsOptionsConfig): string[] => {
     if (args.includes('--')) {
         return args;
     }
@@ -56,7 +56,7 @@ export const parseOptions = <Options extends ParseArgsOptionsConfig>(
     refuseUnusableOptionValues(args, options, mayBeEmpty);
 
     return parseArgs({
-        args: hasDashedIds ? readDashedIdsAfterTheOptions(args, options) : args,
+        args: hasDashedIds ? moveDashedIdsAfterTheOptions(args, options) : args,
         allowPositionals: true,
         options,
     });
@@ -102,7 +102,11 @@ const refuseUnusableOptionValues = (
 const readStringOptionName = (arg: string, options: ParseArgsOptionsConfig): string | null => {
     const name = readLongOptionName(arg);
 
-    return name !== null && options[name]?.type === 'string' ? name : null;
+    return isStringOption(name, options) ? name : null;
+};
+
+const isStringOption = (name: string | null, options: ParseArgsOptionsConfig): name is string => {
+    return name !== null && options[name]?.type === 'string';
 };
 
 const isOptionOrStop = (arg: string, options: ParseArgsOptionsConfig): boolean => {
@@ -121,7 +125,7 @@ export const readSingleArgument = (positionals: string[], command: LinkCommand):
     const given = positionals.filter((positional) => positional.trim() !== '');
 
     if (given.length === 0) {
-        throw refuseWith(describeNothingGiven(command));
+        throw createCommandError(describeNothingGiven(command));
     }
     if (given.length > 1) {
         throw new CommandError(describeTooManyArguments(command));
@@ -132,7 +136,7 @@ export const readSingleArgument = (positionals: string[], command: LinkCommand):
 
 export const readRequestLabel = (positionals: string[]): string => {
     if (positionals.length === 0) {
-        throw refuseWith(BLANK_LABEL_MESSAGE);
+        throw createCommandError(BLANK_LABEL_MESSAGE);
     }
     if (positionals.length > 1) {
         throw new CommandError(LABEL_NEEDS_QUOTES_MESSAGE);

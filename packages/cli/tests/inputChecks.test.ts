@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vite-plus/test';
 
 import { setUpBurnPassTest } from './burnPassTestSetup.ts';
+import { startFakeBurnPass } from './fakeBurnPass.ts';
 import { runBurnPassInTest } from './runBurnPassInTest.ts';
 
 const fixture = setUpBurnPassTest();
@@ -204,3 +205,36 @@ test('a share link for a secret this computer never shared shows only its id, ne
 
     expect(refused.notices).toBe('No secret found for never-heard-of-1234567.');
 });
+
+test('a secret saved for another website is not found, and its manage token is sent nowhere', async () => {
+    const shareLink = await fixture.shareSecret();
+    const secretId = shareLink.split('/s/')[1].split('#')[0];
+    const otherWebsite = await startFakeBurnPass();
+
+    const destroyed = await runBurnPassInTest(['destroy', secretId], {
+        env: { ...fixture.env, BURNPASS_ORIGIN: otherWebsite.origin },
+    });
+    await otherWebsite.stop();
+
+    expect(destroyed.notices).toBe(`No secret found for ${secretId}.`);
+    expect(otherWebsite.requests).toEqual([]);
+    expect(fixture.burnPass.secrets.has(secretId)).toBe(true);
+});
+
+test.each([['reveal'], ['cancel']])(
+    'a secret request saved for another website is not found by %s, and nothing is sent to that website',
+    async (command) => {
+        const { secretRequestId } = await fixture.requestSecret();
+        const otherWebsite = await startFakeBurnPass();
+
+        const refused = await runBurnPassInTest(
+            command === 'reveal' ? [command, secretRequestId, '--print'] : [command, secretRequestId],
+            { env: { ...fixture.env, BURNPASS_ORIGIN: otherWebsite.origin } },
+        );
+        await otherWebsite.stop();
+
+        expect(refused.notices).toBe(`No request found for ${secretRequestId}.`);
+        expect(otherWebsite.requests).toEqual([]);
+        expect(fixture.burnPass.secretRequests.has(secretRequestId)).toBe(true);
+    },
+);
