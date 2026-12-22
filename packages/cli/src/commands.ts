@@ -54,6 +54,15 @@ With no --save-to, reveal copies to your clipboard and clears it after ${CLIPBOA
 burnpass mcp runs a local MCP server for AI tools. It only reads and writes files inside --folder, which defaults to the current folder.
 Set BURNPASS_ORIGIN to use another BurnPass server.`;
 
+type OptionTypes = Record<string, { type: 'string' | 'boolean' }>;
+
+const REVEAL_OPTIONS = {
+    'save-to': { type: 'string' },
+    as: { type: 'string' },
+    print: { type: 'boolean' },
+    'passphrase-env': { type: 'string' },
+} as const;
+
 const HELP_HINT = 'Run burnpass help to see the options.';
 const REQUEST_EXAMPLE = 'burnpass request "Stripe API key"';
 
@@ -123,7 +132,7 @@ const runShare: Command = async (args, terminal) => {
 };
 
 const runDestroy: Command = async (args, terminal) => {
-    const { positionals } = parseArgs({ args, allowPositionals: true });
+    const { positionals } = parseArgs({ args: readLoneDashedWordAsId(args, {}), allowPositionals: true });
 
     await destroySecret(readSingleArgument(positionals, DESTROY_ARGUMENT_MESSAGES), createCli(terminal));
     terminal.writeNotice(SECRET_DESTROYED_MESSAGE);
@@ -153,14 +162,9 @@ const runRequest: Command = async (args, terminal) => {
 
 const runReveal: Command = async (args, terminal) => {
     const { values: options, positionals } = parseArgs({
-        args,
+        args: readLoneDashedWordAsId(args, REVEAL_OPTIONS),
         allowPositionals: true,
-        options: {
-            'save-to': { type: 'string' },
-            as: { type: 'string' },
-            print: { type: 'boolean' },
-            'passphrase-env': { type: 'string' },
-        },
+        options: REVEAL_OPTIONS,
     });
     const text = readSingleArgument(positionals, REVEAL_ARGUMENT_MESSAGES);
     const destination = readRevealDestination(options);
@@ -184,7 +188,7 @@ const runReveal: Command = async (args, terminal) => {
 };
 
 const runCancel: Command = async (args, terminal) => {
-    const { positionals } = parseArgs({ args, allowPositionals: true });
+    const { positionals } = parseArgs({ args: readLoneDashedWordAsId(args, {}), allowPositionals: true });
 
     await cancelSecretRequest(readSingleArgument(positionals, CANCEL_ARGUMENT_MESSAGES), createCli(terminal));
     terminal.writeNotice(SECRET_REQUEST_CANCELLED_MESSAGE);
@@ -223,6 +227,52 @@ const runCommand = async (commandName: string, commandArgs: string[], terminal: 
     if (!command) throw new CommandError(`There's no "${commandName}" command. Run burnpass help to see them.`);
 
     await command(commandArgs, terminal);
+};
+
+const readLoneDashedWordAsId = (args: string[], knownOptions: OptionTypes): string[] => {
+    let positionalCount = 0;
+    const dashedWordIndexes: number[] = [];
+
+    for (let index = 0; index < args.length; index++) {
+        const arg = args[index];
+
+        if (arg === '--') {
+            return args;
+        }
+        if (isKnownLongOption(arg, knownOptions)) {
+            index += isLongOptionWaitingForValue(arg, knownOptions) ? 1 : 0;
+        } else if (isDashedWord(arg)) {
+            dashedWordIndexes.push(index);
+        } else {
+            positionalCount++;
+        }
+    }
+
+    if (positionalCount > 0 || dashedWordIndexes.length !== 1) {
+        return args;
+    }
+
+    const [dashedWordIndex] = dashedWordIndexes;
+
+    return [...args.filter((_, index) => index !== dashedWordIndex), '--', args[dashedWordIndex]];
+};
+
+const isDashedWord = (arg: string): boolean => arg.startsWith('-') && arg !== '-';
+
+const readLongOptionName = (arg: string): string | null => {
+    return arg.startsWith('--') ? arg.slice(2).split('=')[0] : null;
+};
+
+const isKnownLongOption = (arg: string, knownOptions: OptionTypes): boolean => {
+    const name = readLongOptionName(arg);
+
+    return name !== null && name in knownOptions;
+};
+
+const isLongOptionWaitingForValue = (arg: string, knownOptions: OptionTypes): boolean => {
+    const name = readLongOptionName(arg);
+
+    return name !== null && knownOptions[name]?.type === 'string' && !arg.includes('=');
 };
 
 const readSingleArgument = (
