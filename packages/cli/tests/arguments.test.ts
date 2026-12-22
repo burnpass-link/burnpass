@@ -34,6 +34,11 @@ test.each([
     [['share', '--env'], '--env needs a value after it.'],
     [['share', 'extra'], "share doesn't take anything after it."],
     [['mcp', 'extra'], "mcp doesn't take anything after it."],
+    [['share', '--env', '--file', '.env'], '--env needs a value after it.'],
+    [['reveal', 'abc123', '--save-to', '--print'], '--save-to needs a value after it.'],
+    [['reveal', 'abc123', '--as', '-X'], '--as needs a value after it.'],
+    [['reveal', 'abc123', '--save-to', '-x'], '--save-to needs a value after it.'],
+    [['reveal', '--print=yes', 'abc123'], "--print doesn't take a value."],
 ])('%j explains what is wrong with the arguments', async (args, expectedNotice) => {
     const refused = await runBurnPassInTest(args, { env: test_.env });
 

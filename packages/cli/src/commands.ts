@@ -63,6 +63,8 @@ const REVEAL_OPTIONS = {
     'passphrase-env': { type: 'string' },
 } as const;
 
+const DASHED_ID_PATTERN = /^-[A-Za-z0-9_-]{21}$/;
+
 const HELP_HINT = 'Run burnpass help to see the options.';
 const REQUEST_EXAMPLE = 'burnpass request "Stripe API key"';
 
@@ -132,7 +134,7 @@ const runShare: Command = async (args, terminal) => {
 };
 
 const runDestroy: Command = async (args, terminal) => {
-    const { positionals } = parseArgs({ args: readLoneDashedWordAsId(args, {}), allowPositionals: true });
+    const { positionals } = parseArgs({ args: readDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
 
     await destroySecret(readSingleArgument(positionals, DESTROY_ARGUMENT_MESSAGES), createCli(terminal));
     terminal.writeNotice(SECRET_DESTROYED_MESSAGE);
@@ -162,7 +164,7 @@ const runRequest: Command = async (args, terminal) => {
 
 const runReveal: Command = async (args, terminal) => {
     const { values: options, positionals } = parseArgs({
-        args: readLoneDashedWordAsId(args, REVEAL_OPTIONS),
+        args: readDashedIdsAfterTheOptions(args, REVEAL_OPTIONS),
         allowPositionals: true,
         options: REVEAL_OPTIONS,
     });
@@ -188,7 +190,7 @@ const runReveal: Command = async (args, terminal) => {
 };
 
 const runCancel: Command = async (args, terminal) => {
-    const { positionals } = parseArgs({ args: readLoneDashedWordAsId(args, {}), allowPositionals: true });
+    const { positionals } = parseArgs({ args: readDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
 
     await cancelSecretRequest(readSingleArgument(positionals, CANCEL_ARGUMENT_MESSAGES), createCli(terminal));
     terminal.writeNotice(SECRET_REQUEST_CANCELLED_MESSAGE);
@@ -229,50 +231,25 @@ const runCommand = async (commandName: string, commandArgs: string[], terminal: 
     await command(commandArgs, terminal);
 };
 
-const readLoneDashedWordAsId = (args: string[], knownOptions: OptionTypes): string[] => {
-    let positionalCount = 0;
-    const dashedWordIndexes: number[] = [];
-
-    for (let index = 0; index < args.length; index++) {
-        const arg = args[index];
-
-        if (arg === '--') {
-            return args;
-        }
-        if (isKnownLongOption(arg, knownOptions)) {
-            index += isLongOptionWaitingForValue(arg, knownOptions) ? 1 : 0;
-        } else if (isDashedWord(arg)) {
-            dashedWordIndexes.push(index);
-        } else {
-            positionalCount++;
-        }
-    }
-
-    if (positionalCount > 0 || dashedWordIndexes.length !== 1) {
+const readDashedIdsAfterTheOptions = (args: string[], knownOptions: OptionTypes): string[] => {
+    if (args.includes('--')) {
         return args;
     }
 
-    const [dashedWordIndex] = dashedWordIndexes;
+    const isDashedId = (arg: string, index: number) =>
+        DASHED_ID_PATTERN.test(arg) && !isLongOptionWaitingForValue(args[index - 1], knownOptions);
 
-    return [...args.filter((_, index) => index !== dashedWordIndex), '--', args[dashedWordIndex]];
+    return [
+        ...args.filter((arg, index) => !isDashedId(arg, index)),
+        '--',
+        ...args.filter((arg, index) => isDashedId(arg, index)),
+    ];
 };
 
-const isDashedWord = (arg: string): boolean => arg.startsWith('-') && arg !== '-';
+const isLongOptionWaitingForValue = (arg: string | undefined, knownOptions: OptionTypes): boolean => {
+    const name = arg?.startsWith('--') ? arg.slice(2).split('=')[0] : null;
 
-const readLongOptionName = (arg: string): string | null => {
-    return arg.startsWith('--') ? arg.slice(2).split('=')[0] : null;
-};
-
-const isKnownLongOption = (arg: string, knownOptions: OptionTypes): boolean => {
-    const name = readLongOptionName(arg);
-
-    return name !== null && name in knownOptions;
-};
-
-const isLongOptionWaitingForValue = (arg: string, knownOptions: OptionTypes): boolean => {
-    const name = readLongOptionName(arg);
-
-    return name !== null && knownOptions[name]?.type === 'string' && !arg.includes('=');
+    return name !== null && knownOptions[name]?.type === 'string' && !arg?.includes('=');
 };
 
 const readSingleArgument = (
@@ -362,6 +339,9 @@ const describeArgumentError = (error: ArgumentError): string => {
     if (isOptionMissingItsValue(error) && optionName) {
         return `${optionName} needs a value after it. ${HELP_HINT}`;
     }
+    if (isOptionGivenAValueItDoesNotTake(error) && optionName) {
+        return `${optionName} doesn't take a value. ${HELP_HINT}`;
+    }
 
     return `${error.message}\n${HELP_HINT}`;
 };
@@ -369,7 +349,14 @@ const describeArgumentError = (error: ArgumentError): string => {
 const isUnknownOption = (error: ArgumentError): boolean => error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION';
 
 const isOptionMissingItsValue = (error: ArgumentError): boolean => {
-    return error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && error.message.includes('argument missing');
+    return (
+        error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' &&
+        (error.message.includes('argument missing') || error.message.includes('is ambiguous'))
+    );
+};
+
+const isOptionGivenAValueItDoesNotTake = (error: ArgumentError): boolean => {
+    return error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && error.message.includes('does not take an argument');
 };
 
 type ArgumentError = Error & { code: string };

@@ -5,7 +5,7 @@ import { runBurnPassInTest } from './runBurnPassInTest.ts';
 
 const fixture = setUpBurnPassTest();
 
-const DASHED_IDS = ['-Xk29abQ', '--k29abQ'];
+const DASHED_IDS = ['-Xk29abQ_9tLm3vW8ZcP4n', '--k29abQ_9tLm3vW8ZcP4n'];
 
 test.each(DASHED_IDS)('destroy accepts the secret id %s the way share printed it', async (id) => {
     fixture.burnPass.ids.push(id);
@@ -80,10 +80,36 @@ test('a mistyped option next to a real reply is refused and the reply is left un
     expect(fixture.burnPass.requests).toHaveLength(requestCount);
 });
 
-test('a lone mistyped option is read as an id this computer does not know, and nothing is opened', async () => {
-    const refused = await runBurnPassInTest(['reveal', '--pirnt'], { env: fixture.env });
+test.each(['--pirnt', '--help', '-h'])('a lone %s is a mistyped option, not an id', async (word) => {
+    for (const command of ['reveal', 'destroy', 'cancel']) {
+        const refused = await runBurnPassInTest([command, word], { env: fixture.env });
+
+        expect(refused.exitCode).toBe(1);
+        expect(refused.notices).toContain(`There's no option ${word}.`);
+    }
+    expect(fixture.burnPass.requests).toEqual([]);
+});
+
+test("a dashed id that is the value of an option is that option's value, not the id", async () => {
+    const refused = await runBurnPassInTest(['reveal', '--save-to', DASHED_IDS[0], 'abc123'], { env: fixture.env });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toContain("didn't make a request with that ID");
-    expect(fixture.burnPass.requests).toEqual([]);
+    expect(refused.notices).toContain('--save-to needs a value after it.');
+});
+
+test('two dashed ids are refused as too many', async () => {
+    const refused = await runBurnPassInTest(['destroy', ...DASHED_IDS], { env: fixture.env });
+
+    expect(refused.exitCode).toBe(1);
+    expect(refused.notices).toContain('takes one link or ID at a time');
+});
+
+test('destroy still accepts a dashed id after the usual --', async () => {
+    fixture.burnPass.ids.push(DASHED_IDS[0]);
+    await fixture.shareSecret();
+
+    const destroyed = await runBurnPassInTest(['destroy', '--', DASHED_IDS[0]], { env: fixture.env });
+
+    expect(destroyed.exitCode).toBe(0);
+    expect(fixture.burnPass.secrets.size).toBe(0);
 });
