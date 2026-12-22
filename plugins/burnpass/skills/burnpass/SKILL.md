@@ -93,23 +93,25 @@ To withdraw a request nobody has answered: `burnpass cancel <request id>`.
 - "This secret is no longer available": it may have expired, been opened, been deleted, or the link may be wrong. The user should ask the sender for a new link, and if they never opened this one, ask the sender to change the password too.
 - "This link looks changed or incomplete. The secret is still safe": the user should ask the sender for the full link.
 - "This link appears to have been changed. The secret couldn't be opened and has been deleted": the user should ask the sender for a new link.
-- "This link appears to have been changed. The reply couldn't be opened and has been deleted": the user should create a new request and ask the other person to reply again.
-- "This request is no longer available": it may have expired, been opened, or been cancelled, or the link may be wrong. The user should create a new request.
+- "The reply couldn't be opened and has been deleted": the user should create a new request and ask the other person to reply again.
+- "No request found for ID": the request was already opened, cancelled or expired, the ID is wrong, or it was made on another computer. The user should create a new request, or run the command where they made it.
 - "No reply yet": the other person hasn't answered the request. Try again later.
 - "It's been saved to FILE instead": the secret was opened but could not be saved or copied where asked, so the CLI kept it in a private file in the BurnPass config folder. Tell the user where the file is. Never read the file yourself, because the secret must not enter the conversation.
 - "The secret was opened but couldn't be saved" or "The reply was opened but couldn't be saved": it's lost. The user should ask the sender for a new link, or create a new request.
 - "The server's response was cut off before the full secret arrived" or "...the full reply": the server handed it over but the answer never arrived, so it's deleted. The user should ask the sender for a new link, or create a new request.
-- "The connection to HOST closed before it answered": the reveal request may or may not have deleted the secret or reply. Try the same command again once. If it then says it's no longer available, the user should ask the sender for a new link, or create a new request.
+- "The connection to HOST closed before the secret arrived" or "...before the reply arrived": the reveal request may or may not have deleted the secret or reply. Try the same command again once. If it then says it's gone, the user should ask the sender for a new link, or create a new request.
 - "The file ...links.json is damaged": the file that keeps manage tokens and reply links can't be read. `share` and `request` refuse before sending anything. The user should rename the file, then run the command again. Opening a link still works.
 - "Can't read ...links.json", "Can't write to ...links.json", "...because the disk is full" or "...because another BurnPass command is using it": a permissions, disk or busy problem with that file. If another command is using it, try again. `share` and `request` stop before sending anything, or undo what they sent. The user should fix it and run the command again.
 - "...the file may be incomplete. The secret has been saved to FILE instead": writing the `.env` failed and the file could not be put back. Tell the user to check the `.env` file and to copy the secret out of FILE and delete it. Never read FILE yourself.
 - "The secret was opened but couldn't be saved, and PATH may be incomplete": it's lost. Tell the user to check that file and ask the sender for a new link, or create a new request.
-- "needs a value after it", "is empty" or "can't take a value that starts with a dash": fix the option as the message says. An empty value often comes from an unset variable. `--name` may be empty.
+- "--NAME needs a value", "--NAME is empty" or "--NAME can't take VALUE as a separate value": fix the option as the message says. An empty value often comes from an unset variable. `--name` may be empty. "Unknown option" and "Unknown command" mean a typing mistake: run `burnpass help`.
 - "Invalid link. BurnPass links start with ...": the link is from another website, so nothing was opened. The user should check it with the person who sent it. Don't open it another way.
-- "That link is a request: someone is asking you for a secret": it's a request link, so the user should open it in a browser to reply.
-- "That isn't a link", "That isn't a link or an ID" or "That link doesn't open a secret": the text isn't a link BurnPass can use. The user should copy the whole link, or use the ID `burnpass share` or `burnpass request` printed.
-- "No request with that ID is saved on this computer" or "No secret with that ID is saved on this computer": the ID was already opened, cancelled, destroyed or expired, or it came from another computer. Run the command on the computer that made it, or use the full link.
+- "That link is a request for a secret": it's a request link, so the user should open it in a browser to reply.
+- "Not a valid link or ID", "That link doesn't open a secret" or "That link isn't a reply link": the text isn't a link BurnPass can use for that command. The user should copy the whole link, or use the ID `burnpass share` or `burnpass request` printed.
+- "No secret found for ID" or "No request found for ID": the ID was already opened, cancelled, destroyed or expired, or it came from another computer. Run the command on the computer that made it, or use the full link. "Secret ID is already gone. It may have been opened or expired" means this computer shared it but the server no longer has it.
 - A file "already exists": use a new file name, or add `--as NAME` to add to a `.env` file.
 - "Not a valid file name": the path is a folder. Add a file name to it.
-- "Too many tries in a row" or "BurnPass had a problem on its side": wait a minute and try again.
-- "Something went wrong": an error nothing else covers. Tell the user the message and don't retry in a loop.
+- "No file found at PATH" or "Can't read PATH": the file to share doesn't exist, or can't be opened. "No KEY found in PATH": the `.env` file has no such entry. "Not a valid .env key": use letters, digits and `_`, and don't start with a digit.
+- "needs a terminal to ask in" or "is empty" for a passphrase: there is no terminal to type in, or nothing was typed. Use `--passphrase-env NAME` with a variable that has the passphrase in it.
+- "Too many requests" or "The server returned HTTP 5xx": wait a minute and try again. "The server's response was incomplete" means the server answered without what BurnPass needs, so nothing was shared.
+- "Unexpected error": an error nothing else covers. Tell the user the message and don't retry in a loop.

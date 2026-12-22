@@ -3,17 +3,19 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 
 import packageJson from '../../package.json' with { type: 'json' };
-import { CommandError, createBurnPassConnection, describeFailure, type BurnPassConnection } from '../cli.ts';
-import { describeExpiry, EXPIRY_OPTIONS } from '../expiry.ts';
+import { CommandError } from '../commandError.ts';
+import { createBurnPassConnection, describeFailure, type BurnPassConnection } from '../cli.ts';
+import { EXPIRY_OPTIONS } from '../expiry.ts';
+import {
+    describeSecretRequestedForMcp,
+    describeSecretSharedForMcp,
+    SECRET_DESTROYED_MESSAGE,
+    SECRET_REQUEST_CANCELLED_MESSAGE,
+} from '../outcomeMessages.ts';
 import { describeSavedFile, readFileDestination } from '../revealDestination.ts';
 import { readSecretFile } from '../secretInput.ts';
-import {
-    cancelSecretRequest,
-    requestSecret,
-    saveReplyToFile,
-    SECRET_REQUEST_CANCELLED_MESSAGE,
-} from '../secretRequests.ts';
-import { destroySecret, SECRET_DESTROYED_MESSAGE, shareSecret, type SharedSecret } from '../secrets.ts';
+import { cancelSecretRequest, requestSecret, saveReplyToFile } from '../secretRequests.ts';
+import { destroySecret, shareSecret, type SharedSecret } from '../secrets.ts';
 import { createAllowedFolders, type AllowedFolders } from './allowedFolders.ts';
 
 const SERVER_INSTRUCTIONS = `BurnPass shares secrets as one-time links from burnpass.link. Secrets are encrypted on this computer, so the server only stores ciphertext.
@@ -25,7 +27,11 @@ const envKeySchema = z
     .string()
     .optional()
     .describe('A key in a .env file, such as STRIPE_API_KEY. Leave it out to use the whole file.');
-const secretRequestIdSchema = z.string().describe('The secret request id that request_secret returned.');
+const secretRequestIdSchema = z
+    .string()
+    .describe(
+        'The secret_request_id that request_secret returned. The reply can only be opened where the request was made.',
+    );
 
 export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedFolders: AllowedFolders): McpServer => {
     const server = new McpServer(
@@ -64,7 +70,7 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
             description:
                 'Encrypts a secret given as text and returns a one-time share link. You have seen this secret, so prefer share_secret_from_file whenever the secret is in a file.',
             inputSchema: z.object({
-                secret: z.string().min(1).describe('The secret to share.'),
+                secret: z.string().describe('The secret to share.'),
                 expires_in: expiresInSchema,
             }),
             annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -79,9 +85,12 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
         'destroy_secret',
         {
             title: 'Destroy a shared secret',
-            description: 'Destroys a secret shared from this computer, so its link no longer opens.',
+            description:
+                'Deletes a secret shared with share_secret or share_secret_from_file, so its link stops working.',
             inputSchema: z.object({
-                secret_id: z.string().describe('The secret id, or the share link.'),
+                secret_id: z
+                    .string()
+                    .describe('The secret_id that share_secret or share_secret_from_file returned, or its share link.'),
             }),
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
         },
@@ -98,9 +107,9 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
         {
             title: 'Ask someone for a secret',
             description:
-                'Creates a request link to send to someone, so they can reply with a secret encrypted for this computer only. The key that opens the reply stays on this computer.',
+                'Creates a link to send to someone who has a secret you need. It returns a secret_request_id. When they reply, pass it to save_reply_to_file.',
             inputSchema: z.object({
-                label: z.string().min(1).max(80).describe('What you are asking for, such as "Stripe API key".'),
+                label: z.string().max(80).describe('What you are asking for, such as "Stripe API key".'),
                 requester_name: z
                     .string()
                     .max(60)
@@ -114,11 +123,11 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
             runTool(async () => {
                 const requested = await requestSecret({ label, requesterName, expiresIn }, connection);
 
-                return [
-                    `Request link: ${requested.requestLink}`,
-                    `Send it to the person you're asking. It expires ${describeExpiry(requested.expiresIn)}.`,
-                    `When they reply, use save_reply_to_file with secret request id ${requested.secretRequestId}.`,
-                ].join('\n');
+                return describeSecretRequestedForMcp(
+                    requested.requestLink,
+                    requested.expiresIn,
+                    requested.secretRequestId,
+                );
             }),
     );
 
@@ -152,7 +161,7 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
         'cancel_secret_request',
         {
             title: 'Cancel a secret request',
-            description: 'Cancels a secret request, so its request link no longer works.',
+            description: 'Cancels a request made with request_secret, so its link stops working.',
             inputSchema: z.object({ secret_request_id: secretRequestIdSchema }),
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
         },
@@ -175,11 +184,7 @@ export const serveBurnPassMcp = async (requestedFolders: string[], env: NodeJS.P
 };
 
 const describeSharedSecret = ({ shareLink, secretId, expiresIn }: SharedSecret): string => {
-    return [
-        `Share link: ${shareLink}`,
-        `It opens once and expires ${describeExpiry(expiresIn)}. Anyone with the link can open it, so send it only to the person who needs it.`,
-        `To destroy it before then, use destroy_secret with secret id ${secretId}.`,
-    ].join('\n');
+    return describeSecretSharedForMcp(shareLink, expiresIn, secretId);
 };
 
 const runTool = async (useTool: () => Promise<string>): Promise<CallToolResult> => {

@@ -215,7 +215,7 @@ test('a reply is not saved onto a file that already exists, and the tool asks fo
     const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'stripe.txt' });
 
     expect(saved.isError).toBe(true);
-    expect(saved.text).toContain('a key');
+    expect(saved.text).toContain('set key');
     expect(saved.text).not.toContain('--as');
     expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
 });
@@ -245,9 +245,7 @@ test.each([
     const refused = await callTool(name, toolArguments);
 
     expect(refused.isError).toBe(true);
-    expect(refused.text).toBe(
-        'The key is empty. Give the name of an entry in the .env file, or leave it out to use the whole file.',
-    );
+    expect(refused.text).toBe('The key is empty.');
     expect(burnPass.secrets.size).toBe(0);
 });
 
@@ -259,7 +257,7 @@ test('save_reply_to_file with an empty key leaves the reply unopened and writes 
     const refused = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: '.env', key: '' });
 
     expect(refused.isError).toBe(true);
-    expect(refused.text).toMatch(/^The key is empty\./);
+    expect(refused.text).toBe('The key is empty.');
     expect(burnPass.secretRequests.get(secretRequestId)!.reply).toBeTruthy();
     expect(await readFile(join(projectFolder, '.env'), 'utf8')).toBe('APP_NAME=shop\n');
 });
@@ -267,7 +265,7 @@ test('save_reply_to_file with an empty key leaves the reply unopened and writes 
 test.each(['share_secret_from_file', 'save_reply_to_file'])('%s with an empty path says so', async (name) => {
     const refused = await callTool(name, { path: '', secret_request_id: 'abc123' });
 
-    expect(refused).toEqual({ text: 'The path is empty. Give the file to use.', isError: true });
+    expect(refused).toEqual({ text: 'The path is empty.', isError: true });
 });
 
 test('the words an AI tool is shown never name the command line', async () => {
@@ -294,6 +292,7 @@ test('the words an AI tool is shown never name the command line', async () => {
         ['save_reply_to_file', { secret_request_id: 'never-heard-of-1234567', path: 'new.txt' }],
         ['save_reply_to_file', { secret_request_id: '', path: 'new.txt' }],
         ['save_reply_to_file', { secret_request_id: 'hello world', path: 'new.txt' }],
+        ['save_reply_to_file', { secret_request_id: shareLink, path: 'new.txt' }],
         ['save_reply_to_file', { secret_request_id: secretRequestId, path: 'taken.txt' }],
         ['save_reply_to_file', { secret_request_id: secretRequestId, path: 'new.txt', key: '' }],
         ['save_reply_to_file', { secret_request_id: secretRequestId, path: 'new.txt', key: '1BAD' }],
@@ -315,7 +314,7 @@ test('the words an AI tool is shown never name the command line', async () => {
 test('a blank label is refused for an AI tool too, in its own words', async () => {
     const refused = await callTool('request_secret', { label: '   ' });
 
-    expect(refused).toEqual({ text: `Say what you're asking for, like "Stripe API key".`, isError: true });
+    expect(refused).toEqual({ text: 'The label is empty.', isError: true });
     expect(burnPass.secretRequests.size).toBe(0);
 });
 
@@ -327,14 +326,60 @@ test('a secret that was already destroyed is answered like an unknown id', async
     const destroyedAgain = await callTool('destroy_secret', { secret_id: secretId });
     const unknown = await callTool('destroy_secret', { secret_id: 'never-heard-of-1234567' });
 
-    expect(destroyedAgain).toEqual(unknown);
-    expect(unknown.text).toMatch(/^No secret with that ID is saved on this computer\./);
+    expect(destroyedAgain.text).toBe(`No secret found for ${secretId}.`);
+    expect(unknown.text).toBe('No secret found for never-heard-of-1234567.');
+    expect(destroyedAgain.isError).toBe(true);
 });
 
 test('blank ids act as if nothing was given', async () => {
     const destroyed = await callTool('destroy_secret', { secret_id: ' ' });
     const cancelled = await callTool('cancel_secret_request', { secret_request_id: ' ' });
 
-    expect(destroyed.text).toBe('Add the secret id or share link that share_secret returned.');
-    expect(cancelled.text).toBe('Add the secret request id that request_secret returned.');
+    expect(destroyed.text).toBe('secret_id is empty.');
+    expect(cancelled.text).toBe('secret_request_id is empty.');
+});
+
+test('a reply link and a share link are accepted where the tool says they are', async () => {
+    const shared = await callTool('share_secret', { secret: 'office-wifi-2291' });
+    const shareLink = findLink(shared.text, 'Share link');
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const { secretRequestId } = readRequestLink(findLink(requested.text, 'Request link'))!;
+    const replyLink = JSON.parse(await readFile(join(workDirectory, 'config', 'burnpass', 'links.json'), 'utf8'))
+        .secretRequests[secretRequestId].replyLink as string;
+
+    const destroyed = await callTool('destroy_secret', { secret_id: shareLink });
+    const cancelled = await callTool('cancel_secret_request', { secret_request_id: replyLink });
+
+    expect([destroyed.isError, cancelled.isError]).toEqual([false, false]);
+    expect(burnPass.secrets.size).toBe(0);
+});
+
+test('share_secret with an empty secret shares nothing', async () => {
+    const refused = await callTool('share_secret', { secret: '' });
+
+    expect(refused).toEqual({ text: 'The secret is empty.', isError: true });
+    expect(burnPass.secrets.size).toBe(0);
+});
+
+test('each tool names its own input when the id is not valid', async () => {
+    const destroyed = await callTool('destroy_secret', { secret_id: 'hello world' });
+    const cancelled = await callTool('cancel_secret_request', { secret_request_id: 'hello world' });
+    const saved = await callTool('save_reply_to_file', { secret_request_id: 'hello world', path: 'x.txt' });
+
+    expect(destroyed.text).toContain('secret_id');
+    expect(destroyed.text).not.toContain('secret_request_id');
+    expect(cancelled.text).toContain('secret_request_id');
+    expect(saved.text).toContain('secret_request_id');
+});
+
+test('a reply that is cut off after it was asked for tells the agent to call the tool again, not to run the CLI', async () => {
+    const requested = await callTool('request_secret', { label: 'Stripe API key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), 'sk_live_51Hx');
+    burnPass.behaviour.revealAnswer = 'closed';
+
+    const saved = await callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: 'key.txt' });
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).toContain('save_reply_to_file');
+    expect(saved.text).not.toContain('burnpass reveal');
 });

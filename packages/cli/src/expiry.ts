@@ -1,4 +1,5 @@
-import { CommandError } from './cli.ts';
+import { CommandError } from './commandError.ts';
+import { describeInvalidExpiry } from './inputMessages.ts';
 
 export const EXPIRY_OPTIONS = ['1h', '1d', '3d', '7d'] as const;
 
@@ -17,7 +18,7 @@ export const readExpiry = (expires: string | undefined): ExpiryOption => {
     const expiry = expires ?? DEFAULT_EXPIRY;
 
     if (!isExpiryOption(expiry)) {
-        throw new CommandError(`--expires takes one of ${EXPIRY_OPTIONS.join(', ')}.`);
+        throw new CommandError(describeInvalidExpiry(expiry, EXPIRY_OPTIONS));
     }
 
     return expiry;

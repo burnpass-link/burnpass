@@ -9,16 +9,22 @@ import {
 } from '@burnpass/crypto';
 
 import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
-import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
+import { CommandError } from './commandError.ts';
+import { type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
-import { NO_SECRET_WITH_THAT_ID_MESSAGE } from './inputMessages.ts';
+import { describeNoSecretFound } from './inputMessages.ts';
+import {
+    CHANGED_LINK_MESSAGE,
+    describeSecretAlreadyGone,
+    describeSecretConnectionClosed,
+    SECRET_CUT_OFF_MESSAGE,
+    SECRET_GONE_MESSAGE,
+    SECRET_UNREADABLE_MESSAGE,
+} from './outcomeMessages.ts';
 import { readPastedLink, refuseLink } from './pastedLinks.ts';
 import { ensureDestinationIsReady, saveRevealedText, type RevealDestination } from './revealDestination.ts';
 import { forgetSavedLinkIfPossible } from './savedLinks.ts';
-import { readPassphraseToReveal, type PassphraseToRevealSource } from './secretInput.ts';
-
-export const CHANGED_LINK_MESSAGE =
-    'This link looks changed or incomplete. The secret is still safe. Ask the sender for the full link.';
+import { readPassphraseToReveal, rejectEmptySecret, type PassphraseToRevealSource } from './secretInput.ts';
 
 export interface NewSharedSecret {
     secret: string;
@@ -36,6 +42,7 @@ export const shareSecret = async (
     { secret, passphrase, expiresIn }: NewSharedSecret,
     { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<SharedSecret> => {
+    rejectEmptySecret(secret);
     await savedLinks.ensureCanBeUsed();
     const linkKey = createLinkKey();
     const { encryptionKey, passphraseProof, keyCheck } = await deriveSecretKey(linkKey, passphrase);
@@ -81,23 +88,13 @@ export const revealSecret = async (
             return rethrowAsRevealFailure(error);
         });
     const secret = await decrypt(encryptedSecret, encryptionKey).catch(() => {
-        throw new CommandError(
-            "This link appears to have been changed. The secret couldn't be opened and has been deleted. Ask the sender for a new link.",
-        );
+        throw new CommandError(SECRET_UNREADABLE_MESSAGE);
     });
 
     await saveRevealedText({ kind: 'secret', text: secret }, destination, { terminal, unsavedTexts }).finally(() =>
         forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId)),
     );
 };
-
-const SECRET_CUT_OFF_MESSAGE =
-    "The server's response was cut off before the full secret arrived. The secret has already been deleted from the server, so ask the sender for a new link.";
-
-const describeSecretConnectionClosed = (host: string): string =>
-    `The connection to ${host} closed before it answered, so the secret may already be deleted. Try again. If it's no longer available, ask the sender for a new link.`;
-
-export const SECRET_DESTROYED_MESSAGE = 'Your secret is deleted and the link no longer works.';
 
 export const destroySecret = async (
     shareLinkOrSecretId: string,
@@ -107,12 +104,12 @@ export const destroySecret = async (
     const saved = await savedLinks.secrets.find(secretId);
 
     if (!saved) {
-        throw new CommandError(NO_SECRET_WITH_THAT_ID_MESSAGE);
+        throw new CommandError(describeNoSecretFound(secretId));
     }
 
     await burnPass.destroySecret(secretId, saved.manageToken).catch((error: unknown) => {
         throw error instanceof ApiRequestError && error.isGone
-            ? new CommandError("That secret is already gone, so there's nothing to destroy.")
+            ? new CommandError(describeSecretAlreadyGone(secretId))
             : error;
     });
     await forgetSavedLinkIfPossible(() => savedLinks.secrets.forget(secretId));
@@ -124,11 +121,7 @@ const deriveSecretKeyOrRefuseLink = (linkKey: string, passphrase: string) =>
     });
 
 const rethrowAsRevealFailure = (error: unknown): never => {
-    throw error instanceof ApiRequestError && error.isGone
-        ? new CommandError(
-              "This secret is no longer available. It may have expired, been opened, deleted, or the link may be wrong. Ask the sender for a new link. If you didn't open it, ask them to change the password too.",
-          )
-        : error;
+    throw error instanceof ApiRequestError && error.isGone ? new CommandError(SECRET_GONE_MESSAGE) : error;
 };
 
 const readSecretId = (shareLinkOrSecretId: string, origin: string): string => {

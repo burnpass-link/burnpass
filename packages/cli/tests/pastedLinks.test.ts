@@ -35,15 +35,15 @@ test.each(['reveal', 'destroy', 'cancel'])(
         const refused = await runBurnPassInTest([command, 'hello there'], { env: test_.env });
 
         expect(refused.exitCode).toBe(1);
-        expect(refused.notices).toContain("That isn't a");
+        expect(refused.notices).toContain('Not a valid link or ID.');
         expect(test_.burnPass.requests).toEqual([]);
     },
 );
 
 test.each([
-    ['reveal', 'No request with that ID is saved on this computer'],
-    ['cancel', 'No request with that ID is saved on this computer'],
-    ['destroy', 'No secret with that ID is saved on this computer'],
+    ['reveal', 'No request found for abc-123_XYZ.'],
+    ['cancel', 'No request found for abc-123_XYZ.'],
+    ['destroy', 'No secret found for abc-123_XYZ.'],
 ])('%s tells an id this computer does not know from text that is not an id', async (command, expectedNotice) => {
     const refused = await runBurnPassInTest([command, 'abc-123_XYZ'], { env: test_.env });
 
@@ -121,5 +121,5 @@ test('destroy and cancel say which links they cannot use', async () => {
     const cancelled = await runBurnPassInTest(['cancel', requestLink], { env: test_.env });
 
     expect(destroyed.notices).toContain("doesn't open a secret");
-    expect(cancelled.notices).toContain("isn't the one for your request");
+    expect(cancelled.notices).toContain("isn't a reply link");
 });

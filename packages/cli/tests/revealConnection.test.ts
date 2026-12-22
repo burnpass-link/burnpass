@@ -50,7 +50,7 @@ test.each(NOTHING_SENT)('a reveal that fails with %j proves nothing was sent', a
 
     const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
 
-    expect(revealed.notices).toBe(`Couldn't reach ${hostOfServer()}. Check your internet connection and try again.`);
+    expect(revealed.notices).toBe(`Couldn't reach ${hostOfServer()}. Check your internet connection.`);
 });
 
 test.each(MAY_HAVE_BEEN_SENT)('a reveal that fails with %j may have been received', async (cause) => {
@@ -60,7 +60,7 @@ test.each(MAY_HAVE_BEEN_SENT)('a reveal that fails with %j may have been receive
     const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
 
     expect(revealed.notices).toBe(
-        `The connection to ${hostOfServer()} closed before it answered, so the secret may already be deleted. Try again. If it's no longer available, ask the sender for a new link.`,
+        `The connection to ${hostOfServer()} closed before the secret arrived, so it may already be deleted. Try again. If it's gone, ask the sender for a new link.`,
     );
 });
 
@@ -71,7 +71,7 @@ test('a reply reveal that fails after sending says the reply may already be dele
 
     const revealed = await runBurnPassInTest(['reveal', secretRequestId, '--print'], { env: fixture.env });
 
-    expect(revealed.notices).toContain('so the reply may already be deleted.');
+    expect(revealed.notices).toContain('closed before the reply arrived, so it may already be deleted.');
 });
 
 test('a request that is not a reveal and fails after sending is still reported as unreachable', async () => {
@@ -88,5 +88,5 @@ test('a request that is not a reveal and fails after sending is still reported a
 
     const shared = await runBurnPassInTest(['share'], { env: fixture.env, stdin: 'staging-db-password' });
 
-    expect(shared.notices).toBe(`Couldn't reach ${hostOfServer()}. Check your internet connection and try again.`);
+    expect(shared.notices).toBe(`Couldn't reach ${hostOfServer()}. Check your internet connection.`);
 });

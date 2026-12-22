@@ -1,11 +1,7 @@
 import { BURNPASS_ORIGIN } from '@burnpass/crypto';
 
-import {
-    ApiRequestError,
-    createBurnPassClient,
-    UnreachableServerError,
-    type BurnPassClient,
-} from './burnPassClient.ts';
+import { CommandError } from './commandError.ts';
+import { ApiRequestError, createBurnPassClient, type BurnPassClient } from './burnPassClient.ts';
 import {
     burnPassConfigFolder,
     createSavedLinks,
@@ -13,6 +9,8 @@ import {
     savedLinksPath,
     type SavedLinks,
 } from './savedLinks.ts';
+import { describeInvalidOrigin } from './inputMessages.ts';
+import { describeUnexpectedError } from './serverMessages.ts';
 import type { Terminal } from './terminal.ts';
 import { createUnsavedTexts, type UnsavedTexts } from './unsavedTexts.ts';
 
@@ -25,15 +23,6 @@ export interface BurnPassConnection {
 
 export interface Cli extends BurnPassConnection {
     terminal: Terminal;
-}
-
-export class CommandError extends Error {
-    constructor(
-        message: string,
-        readonly messageForMcp: string = message,
-    ) {
-        super(message);
-    }
 }
 
 export const createBurnPassConnection = (env: NodeJS.ProcessEnv): BurnPassConnection => {
@@ -56,25 +45,16 @@ export const describeFailure = (error: unknown): string => {
         return error.message;
     }
 
-    const unexpectedMessage = error instanceof Error ? error.message : String(error);
-
-    return `Something went wrong: ${unexpectedMessage.replace(/\.$/, '')}. Try again.`;
+    return describeUnexpectedError(error instanceof Error ? error.message : String(error));
 };
 
 const isErrorWithOwnMessage = (error: unknown): error is Error => {
-    return (
-        error instanceof CommandError ||
-        error instanceof ApiRequestError ||
-        error instanceof UnreachableServerError ||
-        error instanceof SavedLinksFileError
-    );
+    return error instanceof CommandError || error instanceof ApiRequestError || error instanceof SavedLinksFileError;
 };
 
 const readOrigin = (origin: string): string => {
     if (!URL.canParse(origin)) {
-        throw new CommandError(
-            `BURNPASS_ORIGIN is set to ${origin}, which isn't a web address. Set it to something like https://burnpass.link, or remove it.`,
-        );
+        throw new CommandError(describeInvalidOrigin(origin));
     }
 
     return new URL(origin).origin;

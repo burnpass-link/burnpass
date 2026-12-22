@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
 import { saveToFileDestination } from '../src/revealDestination.ts';
-import { CHANGED_LINK_MESSAGE } from '../src/secrets.ts';
+import { CHANGED_LINK_MESSAGE } from '../src/outcomeMessages.ts';
 import { createUnsavedTexts, UNSAVED_TEXT_PREFIX } from '../src/unsavedTexts.ts';
 import { startFakeBurnPass, type FakeBurnPass } from './fakeBurnPass.ts';
 import { runBurnPassInTest } from './runBurnPassInTest.ts';
@@ -89,7 +89,7 @@ test('an empty secret is not shared', async () => {
     const run = await runBurnPassInTest(['share'], { env, stdin: '\n' });
 
     expect(run.exitCode).toBe(1);
-    expect(run.notices).toBe("The secret is empty, so there's nothing to share.");
+    expect(run.notices).toBe('The secret is empty.');
     expect(burnPass.secrets.size).toBe(0);
 });
 
@@ -97,7 +97,7 @@ test('an expiry the site does not offer is refused', async () => {
     const run = await runBurnPassInTest(['share', '--expires', '2w'], { env, stdin: 'staging-db-password' });
 
     expect(run.exitCode).toBe(1);
-    expect(run.notices).toBe('--expires takes one of 1h, 1d, 3d, 7d.');
+    expect(run.notices).toBe('Not a valid expiry: 2w. Use 1h, 1d, 3d or 7d.');
 });
 
 test('a shared secret is destroyed with the manage token kept on this computer', async () => {
@@ -109,7 +109,7 @@ test('a shared secret is destroyed with the manage token kept on this computer',
     expect(destroyed.exitCode).toBe(0);
     expect(burnPass.secrets.size).toBe(0);
     expect(destroyedAgain.exitCode).toBe(1);
-    expect(destroyedAgain.notices).toContain('No secret with that ID is saved on this computer');
+    expect(destroyedAgain.notices).toContain('No secret found for ');
 });
 
 test('manage tokens are kept in a file only this user can read', async () => {
@@ -229,7 +229,7 @@ test('--save-to and --print cannot be used together', async () => {
 
     const revealed = await runBurnPassInTest(['reveal', shared.output, '--print', '--save-to', 'x.txt'], { env });
 
-    expect(revealed.notices).toBe('Use either --save-to or --print, not both.');
+    expect(revealed.notices).toBe("--save-to and --print can't be used together.");
     expect(burnPass.secrets.size).toBe(1);
 });
 

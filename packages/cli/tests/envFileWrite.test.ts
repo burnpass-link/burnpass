@@ -110,7 +110,7 @@ test('a .env file that cannot be put back says it may be incomplete and where th
     const kept = await readConfigFolder();
     expect(kept).toHaveLength(1);
     expect(failure?.message).toBe(
-        `Couldn't save the secret to ${envFile}, and the file may be incomplete. The secret has been saved to ${join(configFolder, kept[0].name)} instead. Copy it, then delete ${join(configFolder, kept[0].name)}.`,
+        `Couldn't save the secret to ${envFile}, and the file may be incomplete. It's been saved to ${join(configFolder, kept[0].name)} instead. Copy the secret and delete ${join(configFolder, kept[0].name)}.`,
     );
     expect(kept[0]).toMatchObject({ text: 'staging-db-password', mode: 0o600 });
     expect(await readFile(envFile, 'utf8')).toBe('A=1\nB=two ');

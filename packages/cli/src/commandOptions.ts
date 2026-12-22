@@ -1,13 +1,22 @@
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 
-import { CommandError } from './cli.ts';
-import { BLANK_LABEL_MESSAGE, NOTHING_GIVEN_MESSAGE_BY_COMMAND, refuseWith } from './inputMessages.ts';
-import { HELP_HINT } from './optionErrors.ts';
-import type { LinkCommand } from './pastedLinks.ts';
+import { CommandError, refuseWith } from './commandError.ts';
+import {
+    BLANK_LABEL_MESSAGE,
+    describeNothingGiven,
+    describeTooManyArguments,
+    LABEL_NEEDS_QUOTES_MESSAGE,
+    type LinkCommand,
+} from './inputMessages.ts';
+import {
+    describeDashedOptionValue,
+    describeEmptyOption,
+    describeMissingOptionValue,
+    describeOptionNeeding,
+    describeOptionsTogether,
+} from './optionErrors.ts';
 import { readFileDestination, type RevealDestination } from './revealDestination.ts';
 import type { PassphraseSource, PassphraseToRevealSource, SecretSource } from './secretInput.ts';
-
-const REQUEST_EXAMPLE = 'burnpass request "Stripe API key"';
 
 export const REVEAL_OPTIONS = {
     'save-to': { type: 'string' },
@@ -15,11 +24,6 @@ export const REVEAL_OPTIONS = {
     print: { type: 'boolean' },
     'passphrase-env': { type: 'string' },
 } as const;
-
-export const SHARE_TAKES_NOTHING_MESSAGE =
-    "share doesn't take anything after it. To share a secret, type it when asked, pipe it in, or use --env or --file.";
-export const PASSPHRASE_TAKES_NOTHING_MESSAGE =
-    "share doesn't take anything after it. --passphrase asks for the passphrase when you run it. Use --passphrase-env NAME to read it from an environment variable.";
 
 const DASHED_ID_PATTERN = /^-[A-Za-z0-9_-]{21}$/;
 
@@ -78,7 +82,7 @@ const refuseUnusableOptionValues = (
         const isValueMissing = value === undefined || (!isValueInline && isOptionOrStop(value, options));
 
         if (isValueMissing) {
-            throw new CommandError(`--${name} needs a value after it. ${HELP_HINT}`);
+            throw new CommandError(describeMissingOptionValue(name));
         }
 
         const typedValue = value ?? '';
@@ -86,12 +90,10 @@ const refuseUnusableOptionValues = (
         const isDashedValue = !isValueInline && isDashedWord(typedValue);
 
         if (isEmptyButNeeded) {
-            throw new CommandError(`--${name} is empty. It needs a value. ${HELP_HINT}`);
+            throw new CommandError(describeEmptyOption(name));
         }
         if (isDashedValue) {
-            throw new CommandError(
-                `--${name} can't take a value that starts with a dash. Write --${name}=${typedValue} instead.`,
-            );
+            throw new CommandError(describeDashedOptionValue(name, typedValue));
         }
         index += isValueInline ? 0 : 1;
     }
@@ -119,10 +121,10 @@ export const readSingleArgument = (positionals: string[], command: LinkCommand):
     const given = positionals.filter((positional) => positional.trim() !== '');
 
     if (given.length === 0) {
-        throw refuseWith(NOTHING_GIVEN_MESSAGE_BY_COMMAND[command]);
+        throw refuseWith(describeNothingGiven(command));
     }
     if (given.length > 1) {
-        throw new CommandError(`burnpass ${command} takes one link or ID at a time.`);
+        throw new CommandError(describeTooManyArguments(command));
     }
 
     return given[0];
@@ -133,7 +135,7 @@ export const readRequestLabel = (positionals: string[]): string => {
         throw refuseWith(BLANK_LABEL_MESSAGE);
     }
     if (positionals.length > 1) {
-        throw new CommandError(`Put what you're asking for in quotes, like: ${REQUEST_EXAMPLE}`);
+        throw new CommandError(LABEL_NEEDS_QUOTES_MESSAGE);
     }
 
     return positionals[0];
@@ -144,10 +146,10 @@ export const readSecretSource = (options: { env?: string; file?: string; key?: s
     const hasKeyWithoutFile = Boolean(options.key && !options.file);
 
     if (hasEnvAndFile) {
-        throw new CommandError('Use either --env or --file, not both.');
+        throw new CommandError(describeOptionsTogether('--env', '--file'));
     }
     if (hasKeyWithoutFile) {
-        throw new CommandError('--key picks one entry from a .env file, so add --file PATH.');
+        throw new CommandError(describeOptionNeeding('--key', '--file'));
     }
     if (options.env) {
         return { kind: 'env', name: options.env };
@@ -170,7 +172,7 @@ export const readPassphraseSource = (options: {
     const hasBothPassphraseOptions = Boolean(options.passphrase && passphraseEnv);
 
     if (hasBothPassphraseOptions) {
-        throw new CommandError('Use either --passphrase or --passphrase-env, not both.');
+        throw new CommandError(describeOptionsTogether('--passphrase', '--passphrase-env'));
     }
     if (passphraseEnv) {
         return { kind: 'env', name: passphraseEnv };
@@ -196,10 +198,10 @@ export const readRevealDestination = ({
     const hasAsWithoutSaveTo = Boolean(key && !saveTo);
 
     if (hasBothSaveToAndPrint) {
-        throw new CommandError('Use either --save-to or --print, not both.');
+        throw new CommandError(describeOptionsTogether('--save-to', '--print'));
     }
     if (hasAsWithoutSaveTo) {
-        throw new CommandError('--as sets the name to save the secret under in a .env file, so add --save-to PATH.');
+        throw new CommandError(describeOptionNeeding('--as', '--save-to'));
     }
     if (saveTo) {
         return readFileDestination(saveTo, key);

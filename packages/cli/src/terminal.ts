@@ -1,4 +1,4 @@
-import { CommandError } from './cli.ts';
+import { CommandError } from './commandError.ts';
 import { createSystemClipboard, type Clipboard } from './clipboard.ts';
 
 export interface Terminal {
