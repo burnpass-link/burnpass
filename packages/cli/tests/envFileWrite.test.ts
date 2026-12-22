@@ -205,3 +205,48 @@ test('a file made behind a .env link is removed when writing it fails, and the l
     expect((await lstat(linkedEnvFile)).isSymbolicLink()).toBe(true);
     expect(await stat(targetFile).catch(() => null)).toBeNull();
 });
+
+test('a relative .env link is followed from the folder the link is in', async () => {
+    const linkedEnvFile = join(workDirectory, 'linked', '.env');
+    const targetFile = join(workDirectory, 'shared', 'shared.env');
+    await mkdir(join(workDirectory, 'linked'));
+    await mkdir(join(workDirectory, 'shared'));
+    await symlink(join('..', 'shared', 'shared.env'), linkedEnvFile);
+    writes.failingPathPart = 'linked';
+    writes.outcomes = ['cut'];
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'secret', text: 'staging-db-password' },
+            { kind: 'envFile', path: linkedEnvFile, key: 'DB_PASSWORD' },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow("Couldn't save the secret to");
+
+    expect((await lstat(linkedEnvFile)).isSymbolicLink()).toBe(true);
+    expect(await stat(targetFile).catch(() => null)).toBeNull();
+});
+
+test('a chain of .env links is followed to the file at the end, and every link stays', async () => {
+    const firstLink = join(workDirectory, 'linked', '.env');
+    const secondLink = join(workDirectory, 'linked', 'second.env');
+    const targetFile = join(workDirectory, 'shared', 'final.env');
+    await mkdir(join(workDirectory, 'linked'));
+    await mkdir(join(workDirectory, 'shared'));
+    await symlink('second.env', firstLink);
+    await symlink(join('..', 'shared', 'final.env'), secondLink);
+    writes.failingPathPart = 'linked';
+    writes.outcomes = ['cut'];
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'secret', text: 'staging-db-password' },
+            { kind: 'envFile', path: firstLink, key: 'DB_PASSWORD' },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow("Couldn't save the secret to");
+
+    expect((await lstat(firstLink)).isSymbolicLink()).toBe(true);
+    expect((await lstat(secondLink)).isSymbolicLink()).toBe(true);
+    expect(await stat(targetFile).catch(() => null)).toBeNull();
+});
