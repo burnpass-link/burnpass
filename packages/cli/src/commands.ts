@@ -16,6 +16,7 @@ import {
     readSingleArgument,
 } from './commandOptions.ts';
 import { readExpiry } from './expiry.ts';
+import { describeFailure } from './failures.ts';
 import { PASSPHRASE_ENV_NEEDS_SHARE_LINK_MESSAGE } from './inputMessages.ts';
 import {
     describeHowToDestroy,
@@ -26,7 +27,6 @@ import {
     SECRET_REQUEST_CANCELLED_MESSAGE,
 } from './outcomeMessages.ts';
 import {
-    describeFailure,
     describeUnknownCommand,
     MCP_TAKES_NO_ARGUMENTS_MESSAGE,
     SHARE_PASSPHRASE_TAKES_NO_ARGUMENTS_MESSAGE,

@@ -45,7 +45,7 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
         },
         resolveFileToWrite: async (path) => {
             refuseEmptyPath(path);
-            const landingPath = await findWhereWriteLands(resolve(projectFolder, path), path, folders);
+            const landingPath = await findWhereWriteLands(resolve(projectFolder, path), path);
 
             return ensureIsInsideAllowedFolders(path, landingPath);
         },
@@ -76,7 +76,7 @@ const resolveAllowedFolder = async (folder: string): Promise<string> => {
 
 const MAX_LINKS_TO_FOLLOW = 40;
 
-const findWhereWriteLands = async (path: string, requestedPath: string, folders: string[]): Promise<string> => {
+const findWhereWriteLands = async (path: string, requestedPath: string): Promise<string> => {
     let current = path;
 
     for (let followed = 0; followed <= MAX_LINKS_TO_FOLLOW; followed++) {
@@ -93,7 +93,7 @@ const findWhereWriteLands = async (path: string, requestedPath: string, folders:
         current = resolve(realFolder, await readlink(candidate));
     }
 
-    throw new CommandError(describeOutsideAllowedFolders(requestedPath, folders));
+    throw new CommandError(describeUnreadableFile(requestedPath));
 };
 
 const isInsideFolder = (path: string, folder: string): boolean => {
