@@ -47,12 +47,28 @@ export class ConnectionClosedBeforeAnswerError extends Error {
     }
 }
 
-const CONNECTION_CLOSED_CODES = new Set(['UND_ERR_SOCKET', 'ECONNRESET']);
+const NOTHING_SENT_CODES = new Set([
+    'ECONNREFUSED',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'EHOSTUNREACH',
+    'ENETUNREACH',
+    'UND_ERR_CONNECT_TIMEOUT',
+]);
 
-const hasConnectionClosed = (error: unknown): boolean => {
-    const code = (error as { cause?: { code?: string } } | null)?.cause?.code;
+const isTlsHandshakeCode = (code: string): boolean => {
+    return /^(ERR_TLS_|ERR_SSL_|CERT_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_)/.test(code);
+};
 
-    return code !== undefined && CONNECTION_CLOSED_CODES.has(code);
+const readErrorCodes = (error: unknown): string[] => {
+    const cause = (error as { cause?: { code?: unknown; errors?: { code?: unknown }[] } } | null)?.cause;
+    const codes = [cause?.code, ...(cause?.errors ?? []).map((inner) => inner.code)];
+
+    return codes.filter((code): code is string => typeof code === 'string');
+};
+
+const provesNothingWasSent = (error: unknown): boolean => {
+    return readErrorCodes(error).some((code) => NOTHING_SENT_CODES.has(code) || isTlsHandshakeCode(code));
 };
 
 export class ApiRequestError extends Error {
@@ -106,7 +122,7 @@ export const createBurnPassClient = (origin: string) => {
         }).catch((error: unknown) => {
             const host = new URL(origin).host;
 
-            throw opensOnce && hasConnectionClosed(error)
+            throw opensOnce && !provesNothingWasSent(error)
                 ? new ConnectionClosedBeforeAnswerError(host)
                 : new UnreachableServerError(host);
         });

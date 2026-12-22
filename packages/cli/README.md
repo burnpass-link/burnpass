@@ -103,7 +103,7 @@ It only reads and writes files inside `--folder`, which defaults to the folder i
 
 ## What's kept on your computer
 
-Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire. `share` and `request` check the file first and stop before sending anything if it's damaged, can't be read or can't be written, and a link saved through a symlink updates the file it points to. If several commands save at once, they take turns, so no link is lost.
+Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire. `share` and `request` check the file first and stop before sending anything if it's damaged, can't be read or can't be written, and a link saved through a symlink updates the file it points to. If several commands save at once, they take turns through a short-lived `links.json.lock` file, so no link is lost. A lock left by a command that was stopped is cleared after 10 seconds, and a command that still can't get the lock after 30 seconds stops with a message and sends nothing.
 
 `reveal` checks where the secret will be saved before it opens anything. If saving or copying still fails after the secret is open, the secret is kept in a new file in the same folder, readable only by you, and the message says where. Delete that file once you've moved the secret.
 
