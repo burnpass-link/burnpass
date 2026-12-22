@@ -1,7 +1,9 @@
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 
 import { CommandError } from './cli.ts';
+import { BLANK_LABEL_MESSAGE, NOTHING_GIVEN_MESSAGE_BY_COMMAND, refuseWith } from './inputMessages.ts';
 import { HELP_HINT } from './optionErrors.ts';
+import type { LinkCommand } from './pastedLinks.ts';
 import { readFileDestination, type RevealDestination } from './revealDestination.ts';
 import type { PassphraseSource, PassphraseToRevealSource, SecretSource } from './secretInput.ts';
 
@@ -20,19 +22,6 @@ export const PASSPHRASE_TAKES_NOTHING_MESSAGE =
     "share doesn't take anything after it. --passphrase asks for the passphrase when you run it. Use --passphrase-env NAME to read it from an environment variable.";
 
 const DASHED_ID_PATTERN = /^-[A-Za-z0-9_-]{21}$/;
-
-export const REVEAL_ARGUMENT_MESSAGES = {
-    command: 'reveal',
-    whenMissing: 'Add the link you were sent, like: burnpass reveal LINK',
-};
-export const DESTROY_ARGUMENT_MESSAGES = {
-    command: 'destroy',
-    whenMissing: 'Add the link burnpass share printed, or the ID it gave you.',
-};
-export const CANCEL_ARGUMENT_MESSAGES = {
-    command: 'cancel',
-    whenMissing: 'Add the ID burnpass request gave you.',
-};
 
 export const readDashedIdsAfterTheOptions = (args: string[], knownOptions: ParseArgsOptionsConfig): string[] => {
     if (args.includes('--')) {
@@ -126,23 +115,22 @@ const readLongOptionName = (arg: string): string | null => {
     return arg.startsWith('--') ? arg.slice(2).split('=')[0] : null;
 };
 
-export const readSingleArgument = (
-    positionals: string[],
-    { command, whenMissing }: { command: string; whenMissing: string },
-): string => {
-    if (positionals.length === 0) {
-        throw new CommandError(whenMissing);
+export const readSingleArgument = (positionals: string[], command: LinkCommand): string => {
+    const given = positionals.filter((positional) => positional.trim() !== '');
+
+    if (given.length === 0) {
+        throw refuseWith(NOTHING_GIVEN_MESSAGE_BY_COMMAND[command]);
     }
-    if (positionals.length > 1) {
+    if (given.length > 1) {
         throw new CommandError(`burnpass ${command} takes one link or ID at a time.`);
     }
 
-    return positionals[0];
+    return given[0];
 };
 
 export const readRequestLabel = (positionals: string[]): string => {
     if (positionals.length === 0) {
-        throw new CommandError(`Say what you're asking for, like: ${REQUEST_EXAMPLE}`);
+        throw refuseWith(BLANK_LABEL_MESSAGE);
     }
     if (positionals.length > 1) {
         throw new CommandError(`Put what you're asking for in quotes, like: ${REQUEST_EXAMPLE}`);

@@ -94,6 +94,17 @@ interface StoredResponseBody {
     expires_at: string;
 }
 
+const SERVER_PROBLEM_MESSAGE = 'BurnPass had a problem on its side. Try again in a minute.';
+
+const isStoredResponseBody = (body: unknown): body is StoredResponseBody => {
+    return (
+        typeof body === 'object' &&
+        body !== null &&
+        hasTextFields(body, ['id', 'manage_token', 'expires_at']) &&
+        body.id !== ''
+    );
+};
+
 interface FoundSecretResponseBody {
     is_passphrase_protected: boolean;
     expires_at: string;
@@ -135,9 +146,13 @@ export const createBurnPassClient = (origin: string) => {
     };
 
     const readStoredResponse = async (response: Response) => {
-        const { id, manage_token, expires_at } = (await response.json()) as StoredResponseBody;
+        const body: unknown = await response.json().catch(() => null);
 
-        return { id, manageToken: manage_token, expiresAt: expires_at };
+        if (!isStoredResponseBody(body)) {
+            throw new ApiRequestError(SERVER_PROBLEM_MESSAGE, 502);
+        }
+
+        return { id: body.id, manageToken: body.manage_token, expiresAt: body.expires_at };
     };
 
     return {
@@ -243,7 +258,7 @@ const describeFailedResponse = async (response: Response): Promise<string> => {
         return 'Too many tries in a row. Wait a minute and try again.';
     }
     if (response.status >= 500) {
-        return 'BurnPass had a problem on its side. Try again in a minute.';
+        return SERVER_PROBLEM_MESSAGE;
     }
 
     const body = (await response.json().catch(() => ({}))) as FailedResponseBody;

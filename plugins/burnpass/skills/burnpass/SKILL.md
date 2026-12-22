@@ -108,7 +108,7 @@ To withdraw a request nobody has answered: `burnpass cancel <request id>`.
 - "Invalid link. BurnPass links start with ...": the link is from another website, so nothing was opened. The user should check it with the person who sent it. Don't open it another way.
 - "That link is a request: someone is asking you for a secret": it's a request link, so the user should open it in a browser to reply.
 - "That isn't a link", "That isn't a link or an ID" or "That link doesn't open a secret": the text isn't a link BurnPass can use. The user should copy the whole link, or use the ID `burnpass share` or `burnpass request` printed.
-- "This computer didn't make a request with that ID" or "This computer didn't share a secret with that ID": the ID came from another computer. Run the command there, or use the full link.
+- "No request with that ID is saved on this computer" or "No secret with that ID is saved on this computer": the ID was already opened, cancelled, destroyed or expired, or it came from another computer. Run the command on the computer that made it, or use the full link.
 - A file "already exists": use a new file name, or add `--as NAME` to add to a `.env` file.
 - "Not a valid file name": the path is a folder. Add a file name to it.
 - "Too many tries in a row" or "BurnPass had a problem on its side": wait a minute and try again.

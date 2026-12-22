@@ -41,9 +41,9 @@ test.each(['reveal', 'destroy', 'cancel'])(
 );
 
 test.each([
-    ['reveal', "didn't make a request with that ID"],
-    ['cancel', "didn't make a request with that ID"],
-    ['destroy', "didn't share a secret with that ID"],
+    ['reveal', 'No request with that ID is saved on this computer'],
+    ['cancel', 'No request with that ID is saved on this computer'],
+    ['destroy', 'No secret with that ID is saved on this computer'],
 ])('%s tells an id this computer does not know from text that is not an id', async (command, expectedNotice) => {
     const refused = await runBurnPassInTest([command, 'abc-123_XYZ'], { env: test_.env });
 

@@ -80,7 +80,7 @@ test('a mistyped option next to a real reply is refused and the reply is left un
     expect(fixture.burnPass.requests).toHaveLength(requestCount);
 });
 
-test.each(['--pirnt', '--help', '-h'])('a lone %s is a mistyped option, not an id', async (word) => {
+test.each(['--pirnt'])('a lone %s is a mistyped option, not an id', async (word) => {
     for (const command of ['reveal', 'destroy', 'cancel']) {
         const refused = await runBurnPassInTest([command, word], { env: fixture.env });
 

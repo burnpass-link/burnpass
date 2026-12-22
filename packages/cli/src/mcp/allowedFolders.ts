@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, parse, relative, resolve } from 'node:path';
 
 import { CommandError } from '../cli.ts';
+import { EMPTY_PATH_MESSAGE, OUTSIDE_ALLOWED_FOLDERS_MESSAGE } from '../inputMessages.ts';
 import { describeUnreadableFile } from '../secretInput.ts';
 
 export interface AllowedFolders {
@@ -17,9 +18,7 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
 
     const ensureIsInsideAllowedFolders = (requestedPath: string, realPath: string): string => {
         if (!folders.some((folder) => isInsideFolder(realPath, folder))) {
-            throw new CommandError(
-                `${requestedPath} is outside the folders BurnPass is allowed to use (${folders.join(', ')}). To allow another folder, start the server with --folder.`,
-            );
+            throw new CommandError(OUTSIDE_ALLOWED_FOLDERS_MESSAGE(requestedPath, folders));
         }
 
         return realPath;
@@ -28,6 +27,7 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
     return {
         folders,
         resolveFileToRead: async (path) => {
+            refuseEmptyPath(path);
             const realPath = await realpath(resolve(projectFolder, path)).catch(() => {
                 throw new CommandError(describeUnreadableFile(path));
             });
@@ -35,6 +35,7 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
             return ensureIsInsideAllowedFolders(path, realPath);
         },
         resolveFileToWrite: async (path) => {
+            refuseEmptyPath(path);
             const absolutePath = resolve(projectFolder, path);
             const realPath =
                 (await realpath(absolutePath).catch(() => null)) ??
@@ -43,6 +44,12 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
             return ensureIsInsideAllowedFolders(path, realPath);
         },
     };
+};
+
+const refuseEmptyPath = (path: string): void => {
+    if (path.trim() === '') {
+        throw new CommandError(EMPTY_PATH_MESSAGE);
+    }
 };
 
 const isTooBroadToAllow = async (realFolder: string): Promise<boolean> => {

@@ -250,3 +250,32 @@ test('a chain of .env links is followed to the file at the end, and every link s
     expect((await lstat(secondLink)).isSymbolicLink()).toBe(true);
     expect(await stat(targetFile).catch(() => null)).toBeNull();
 });
+
+test('a .env file that could not be written but is exactly as it was does not say it may be incomplete', async () => {
+    writes.failingPathPart = '.env';
+    writes.outcomes = ['fail', 'fail'];
+
+    const failure = await saveSecret().then(
+        () => null,
+        (error: Error) => error,
+    );
+
+    const kept = await readConfigFolder();
+    expect(await readFile(envFile, 'utf8')).toBe(OLD_ENV_FILE);
+    expect(failure?.message).toBe(
+        `Couldn't save the secret to ${envFile}. It's been saved to ${join(configFolder, kept[0].name)} instead. Copy the secret and delete the file.`,
+    );
+});
+
+test('a .env file that could not be written and could not be put back says it may be incomplete only if it changed', async () => {
+    writes.failingPathPart = '.env';
+    writes.outcomes = ['cut', 'fail'];
+
+    const failure = await saveSecret().then(
+        () => null,
+        (error: Error) => error,
+    );
+
+    expect(await readFile(envFile, 'utf8')).not.toBe(OLD_ENV_FILE);
+    expect(failure?.message).toContain('the file may be incomplete');
+});

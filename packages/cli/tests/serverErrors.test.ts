@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, expect, test } from 'vite-plus/test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { setUpBurnPassTest } from './burnPassTestSetup.ts';
 import { runBurnPassInTest } from './runBurnPassInTest.ts';
@@ -59,10 +61,38 @@ test('a server that cannot be reached is named', async () => {
 });
 
 test('an error nothing else covers is shown with its own words', async () => {
-    const origin = await startServerAnswering(200, null);
+    const origin = await startServerAnswering(200, { id: 'abc', manage_token: 'token', expires_at: 'soon' });
+    vi.stubGlobal('fetch', () => {
+        throw new TypeError('The network layer broke');
+    });
 
     const failed = await shareAgainst(origin);
+    vi.unstubAllGlobals();
 
     expect(failed.exitCode).toBe(1);
-    expect(failed.notices).toBe('Something went wrong: Unexpected end of JSON input. Try again.');
+    expect(failed.notices).toBe('Something went wrong: The network layer broke. Try again.');
+});
+
+test.each([
+    ['no answer body', null],
+    ['an empty answer', {}],
+    ['an answer with no id', { manage_token: 'token', expires_at: 'soon' }],
+    ['an answer with an empty id', { id: '', manage_token: 'token', expires_at: 'soon' }],
+    ['an answer with no manage token', { id: 'abc', expires_at: 'soon' }],
+])('a 201 with %s never prints or saves a link', async (_, body) => {
+    const origin = await startServerAnswering(201, body);
+
+    const shared = await shareAgainst(origin);
+    const requested = await runBurnPassInTest(['request', 'Stripe API key'], {
+        env: { ...fixture.env, BURNPASS_ORIGIN: origin },
+    });
+
+    for (const failed of [shared, requested]) {
+        expect(failed.exitCode).toBe(1);
+        expect(failed.output).toBe('');
+        expect(failed.notices).toBe('BurnPass had a problem on its side. Try again in a minute.');
+    }
+    expect(
+        await readFile(join(fixture.workDirectory, 'config', 'burnpass', 'links.json'), 'utf8').catch(() => ''),
+    ).not.toContain('token');
 });

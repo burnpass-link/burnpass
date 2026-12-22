@@ -6,6 +6,7 @@ export interface BurnPassRun {
     exitCode: number;
     output: string;
     notices: string;
+    questionsAsked: string[];
     copiedToClipboard: string[];
 }
 
@@ -16,16 +17,34 @@ export const runBurnPassInTest = async (
         stdin = '',
         hasClipboard = true,
         clipboardFails = false,
-    }: { env: NodeJS.ProcessEnv; stdin?: string; hasClipboard?: boolean; clipboardFails?: boolean },
+        typedAnswers = null,
+    }: {
+        env: NodeJS.ProcessEnv;
+        stdin?: string;
+        hasClipboard?: boolean;
+        clipboardFails?: boolean;
+        typedAnswers?: string[] | null;
+    },
 ): Promise<BurnPassRun> => {
     const outputLines: string[] = [];
     const noticeLines: string[] = [];
     const copiedToClipboard: string[] = [];
+    const questionsAsked: string[] = [];
+    const answers = [...(typedAnswers ?? [])];
+    const stdinStream = Readable.from([stdin]);
 
     const exitCode = await runBurnPass(args, {
         env,
-        stdin: Readable.from([stdin]),
-        askHiddenQuestion: () => Promise.reject(new Error('There is no terminal in tests.')),
+        stdin: typedAnswers === null ? stdinStream : Object.assign(stdinStream, { isTTY: true }),
+        askHiddenQuestion: async (question) => {
+            questionsAsked.push(question);
+
+            if (answers.length === 0) {
+                throw new Error('There is no terminal in tests.');
+            }
+
+            return answers.shift()!;
+        },
         clipboard: {
             isAvailable: async () => hasClipboard,
             copyUntilCleared: async (text) => {
@@ -39,5 +58,11 @@ export const runBurnPassInTest = async (
         writeNotice: (line) => noticeLines.push(line),
     });
 
-    return { exitCode, output: outputLines.join('\n'), notices: noticeLines.join('\n'), copiedToClipboard };
+    return {
+        exitCode,
+        output: outputLines.join('\n'),
+        notices: noticeLines.join('\n'),
+        copiedToClipboard,
+        questionsAsked,
+    };
 };

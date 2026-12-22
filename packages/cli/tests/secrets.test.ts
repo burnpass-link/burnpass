@@ -109,7 +109,7 @@ test('a shared secret is destroyed with the manage token kept on this computer',
     expect(destroyed.exitCode).toBe(0);
     expect(burnPass.secrets.size).toBe(0);
     expect(destroyedAgain.exitCode).toBe(1);
-    expect(destroyedAgain.notices).toContain("This computer didn't share a secret with that ID");
+    expect(destroyedAgain.notices).toContain('No secret with that ID is saved on this computer');
 });
 
 test('manage tokens are kept in a file only this user can read', async () => {
