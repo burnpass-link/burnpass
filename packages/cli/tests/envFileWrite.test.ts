@@ -8,6 +8,7 @@ import type { CommandError } from '../src/commandError.ts';
 const writes = vi.hoisted(() => ({
     outcomes: [] as ('cut' | 'fail' | 'ok')[],
     failingPathPart: '',
+    unopenablePath: '',
     isKeepingTextFailing: false,
 }));
 
@@ -16,6 +17,23 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
     return {
         ...original,
+        open: async (path: string, flags?: string, mode?: number) => {
+            if (writes.unopenablePath === path) {
+                throw Object.assign(new Error('Too many open files.'), { code: 'EMFILE' });
+            }
+
+            const file = await original.open(path, flags, mode);
+            const isFailing = writes.failingPathPart !== '' && String(path).includes(writes.failingPathPart);
+
+            if (isFailing) {
+                file.writeFile = async () => {
+                    await file.write('staging-db');
+                    throw new Error('The disk stopped working.');
+                };
+            }
+
+            return file;
+        },
         writeFile: async (path: string, contents: string, options?: object) => {
             const isKeepingText = writes.isKeepingTextFailing && String(path).includes('unsaved-secret-');
 
@@ -58,6 +76,7 @@ beforeEach(async () => {
     configFolder = join(workDirectory, 'config', 'burnpass');
     writes.outcomes = [];
     writes.failingPathPart = '';
+    writes.unopenablePath = '';
     writes.isKeepingTextFailing = false;
     await writeFile(envFile, OLD_ENV_FILE);
 });
@@ -313,7 +332,6 @@ test.each([
 test('a new plain file whose write fails halfway is removed and the secret is kept in the private file', async () => {
     const newFile = join(workDirectory, 'secret.txt');
     writes.failingPathPart = 'secret.txt';
-    writes.outcomes = ['cut'];
 
     await expect(
         saveToFileDestination(
@@ -339,6 +357,22 @@ test('a plain file that already exists is never removed when saving to it is ref
             createUnsavedTexts(configFolder),
         ),
     ).rejects.toThrow();
+
+    expect(await readFile(existingFile, 'utf8')).toBe('keep me');
+});
+
+test('a file that could not be opened is never removed', async () => {
+    const existingFile = join(workDirectory, 'secret.txt');
+    await writeFile(existingFile, 'keep me');
+    writes.unopenablePath = existingFile;
+
+    await expect(
+        saveToFileDestination(
+            { kind: 'secret', text: 'staging-db-password' },
+            { kind: 'file', path: existingFile },
+            createUnsavedTexts(configFolder),
+        ),
+    ).rejects.toThrow("Couldn't save the secret to");
 
     expect(await readFile(existingFile, 'utf8')).toBe('keep me');
 });
