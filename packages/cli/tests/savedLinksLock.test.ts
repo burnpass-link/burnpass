@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -72,15 +72,15 @@ const setLockTime = async (lockPath: string, time: Date) => {
     await utimes(lockPath, time, time);
 };
 
-test('twelve separate processes saving at once keep every link', async () => {
+test('twenty separate processes saving at once keep every link', async () => {
     await expectEveryLinkKept(async () => undefined);
 }, 60_000);
 
-test('twelve separate processes finding the same stale lock keep every link', async () => {
+test('twenty separate processes finding the same stale lock keep every link', async () => {
     await expectEveryLinkKept((lockPath) => setLockTime(lockPath, new Date(Date.now() - 60_000)));
 }, 60_000);
 
-test('twelve separate processes finding a lock dated in the future keep every link', async () => {
+test('twenty separate processes finding a lock dated in the future keep every link', async () => {
     await expectEveryLinkKept((lockPath) => setLockTime(lockPath, new Date(Date.now() + 3_600_000)));
 }, 60_000);
 
@@ -129,4 +129,22 @@ test('a stale lock another run has already claimed is left to that run until the
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(250);
     expect(Object.keys(JSON.parse(await readFile(path, 'utf8')).secretRequests)).toEqual(['abc']);
     expect((await readdir(folder)).sort()).toEqual(['links.json']);
+});
+
+test('a stale lock this user may not remove says it is a permissions problem', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'burnpass-foreign-lock-'));
+    const path = join(folder, 'links.json');
+    const lockPath = `${path}.lock`;
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    await mkdir(lockPath);
+    await writeFile(join(lockPath, 'owner'), 'another user');
+    await chmod(lockPath, 0o500);
+    await utimes(lockPath, aMinuteAgo, aMinuteAgo);
+
+    await expect(createSavedLinks(path).secrets.forget('abc')).rejects.toThrow(
+        `Can't write to ${path}. Check the permissions of the file and its folder, then try again.`,
+    );
+    expect(await readdir(folder)).toEqual(['links.json.lock']);
+
+    await chmod(lockPath, 0o700);
 });

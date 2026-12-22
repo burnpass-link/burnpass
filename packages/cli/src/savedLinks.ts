@@ -184,10 +184,13 @@ export const createSavedLinks = (
         const stillFound = await stat(lockedPath).catch(() => null);
         const isSameLock = stillFound?.ino === found.ino && stillFound.mtimeMs === found.mtimeMs;
 
-        if (isSameLock) {
-            await rm(lockedPath, { recursive: true, force: true });
+        try {
+            if (isSameLock) {
+                await rm(lockedPath, { recursive: true, force: true }).catch(throwWriteFailure);
+            }
+        } finally {
+            await rm(claimPath, { recursive: true, force: true }).catch(() => undefined);
         }
-        await rm(claimPath, { recursive: true, force: true });
     };
 
     const createLockFile = async (ownerId: string): Promise<boolean> => {
