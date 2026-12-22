@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, realpath, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, expect, test } from 'vite-plus/test';
+import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { readCheckedFile, saveToCheckedEnvFile, saveToCheckedFile } from '../src/checkedFile.ts';
+import { EnvFileIncompleteError } from '../src/envFile.ts';
 import { readSecretFile } from '../src/secretInput.ts';
 import { createAllowedFolders } from '../src/mcp/allowedFolders.ts';
 
@@ -134,4 +135,96 @@ test('reading one key from a .env file in a folder that became a link outside is
     await expect(
         readSecretFile({ kind: 'envFile', path: join(projectFolder, 'rdir', '.env'), key: 'K', guard }),
     ).rejects.toThrow('outside the folders');
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+const failWritesAfterOneCut = async (failuresAfterTheCut: number) => {
+    const probe = await open(join(projectFolder, '.probe'), 'w');
+    const handlePrototype = Object.getPrototypeOf(probe);
+    await probe.close();
+    const realWrite = handlePrototype.write;
+    let calls = 0;
+
+    vi.spyOn(handlePrototype, 'write').mockImplementation(async function (this: unknown, ...args: unknown[]) {
+        calls++;
+        const [bytes, offset, , position] = args as [Buffer, number, number, number];
+
+        if (calls === 1) {
+            await realWrite.call(this, bytes, offset, 5, position);
+            throw new Error('The disk stopped working.');
+        }
+        if (calls <= 1 + failuresAfterTheCut) {
+            throw new Error('The disk stopped working.');
+        }
+
+        return realWrite.call(this, ...args);
+    });
+};
+
+test('a new plain file whose write fails halfway is removed', async () => {
+    await failWritesAfterOneCut(0);
+
+    await expect(saveToCheckedFile(join(projectFolder, 'secret.txt'), 'sk_live_51Hx', guard)).rejects.toThrow(
+        'The disk stopped working.',
+    );
+
+    expect(await readdir(projectFolder)).toEqual(['.probe']);
+});
+
+test('a plain file that already exists is not removed or changed when saving to it is refused', async () => {
+    await writeFile(join(projectFolder, 'secret.txt'), 'keep me');
+
+    await expect(saveToCheckedFile(join(projectFolder, 'secret.txt'), 'sk_live_51Hx', guard)).rejects.toThrow();
+
+    expect(await readFile(join(projectFolder, 'secret.txt'), 'utf8')).toBe('keep me');
+});
+
+test('a new plain file and a new .env file are created readable only by their owner', async () => {
+    await saveToCheckedFile(join(projectFolder, 'secret.txt'), 'one', guard);
+    await saveToCheckedEnvFile(join(projectFolder, 'new.env'), 'K', 'two', guard);
+
+    expect([
+        (await stat(join(projectFolder, 'secret.txt'))).mode & 0o777,
+        (await stat(join(projectFolder, 'new.env'))).mode & 0o777,
+    ]).toEqual([0o600, 0o600]);
+});
+
+test('a shorter value replacing a longer one leaves no tail of the old one', async () => {
+    await writeFile(join(projectFolder, '.env'), 'K=a-much-longer-old-value-than-the-new-one\n');
+
+    await saveToCheckedEnvFile(join(projectFolder, '.env'), 'K', 'new', guard);
+
+    expect(await readFile(join(projectFolder, '.env'), 'utf8')).toBe('K=new\n');
+});
+
+test('an existing .env file whose write fails is put back as it was', async () => {
+    await writeFile(join(projectFolder, '.env'), 'A=1\nB=two\n');
+    await failWritesAfterOneCut(0);
+
+    const failure = await saveToCheckedEnvFile(join(projectFolder, '.env'), 'K', 'sk_live_51Hx', guard).catch(
+        (error: unknown) => error,
+    );
+
+    expect(failure).not.toBeInstanceOf(EnvFileIncompleteError);
+    expect(await readFile(join(projectFolder, '.env'), 'utf8')).toBe('A=1\nB=two\n');
+});
+
+test('an existing .env file whose write fails and cannot be put back says it may be incomplete', async () => {
+    await writeFile(join(projectFolder, '.env'), 'A=1\nB=two\n');
+    await failWritesAfterOneCut(1);
+
+    const failure = await saveToCheckedEnvFile(join(projectFolder, '.env'), 'K', 'sk_live_51Hx', guard).catch(
+        (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(EnvFileIncompleteError);
+});
+
+test('a new .env file whose write fails is not left behind', async () => {
+    await failWritesAfterOneCut(0);
+
+    await expect(saveToCheckedEnvFile(join(projectFolder, 'new.env'), 'K', 'sk_live_51Hx', guard)).rejects.toThrow();
+
+    expect(await readdir(projectFolder)).toEqual(['.probe']);
 });
