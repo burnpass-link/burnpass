@@ -5,10 +5,15 @@ import * as z from 'zod/v4';
 import packageJson from '../../package.json' with { type: 'json' };
 import { createBurnPassConnection, describeFailure, type BurnPassConnection } from '../cli.ts';
 import { describeExpiry, EXPIRY_OPTIONS } from '../expiry.ts';
-import { describeSavedFile, readFileDestination } from '../revealDestination.ts';
+import { describeSavedFile, ExistingFileError, readFileDestination } from '../revealDestination.ts';
 import { readSecretFile } from '../secretInput.ts';
-import { cancelSecretRequest, requestSecret, saveReplyToFile } from '../secretRequests.ts';
-import { destroySecret, shareSecret, type SharedSecret } from '../secrets.ts';
+import {
+    cancelSecretRequest,
+    requestSecret,
+    saveReplyToFile,
+    SECRET_REQUEST_CANCELLED_MESSAGE,
+} from '../secretRequests.ts';
+import { destroySecret, SECRET_DESTROYED_MESSAGE, shareSecret, type SharedSecret } from '../secrets.ts';
 import { createAllowedFolders, type AllowedFolders } from './allowedFolders.ts';
 
 const SERVER_INSTRUCTIONS = `BurnPass shares secrets as one-time links from burnpass.link. Secrets are encrypted on this computer, so the server only stores ciphertext.
@@ -84,7 +89,7 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
             runTool(async () => {
                 await destroySecret(secretId, connection);
 
-                return 'Destroyed. The link no longer opens.';
+                return SECRET_DESTROYED_MESSAGE;
             }),
     );
 
@@ -155,7 +160,7 @@ export const createBurnPassMcpServer = (connection: BurnPassConnection, allowedF
             runTool(async () => {
                 await cancelSecretRequest(secretRequestId, connection);
 
-                return 'Cancelled. The request link no longer works.';
+                return SECRET_REQUEST_CANCELLED_MESSAGE;
             }),
     );
 
@@ -172,7 +177,7 @@ export const serveBurnPassMcp = async (requestedFolders: string[], env: NodeJS.P
 const describeSharedSecret = ({ shareLink, secretId, expiresIn }: SharedSecret): string => {
     return [
         `Share link: ${shareLink}`,
-        `It works once and expires ${describeExpiry(expiresIn)}. Anyone with the link can open it, so send it only to the person who needs it.`,
+        `It opens once and expires ${describeExpiry(expiresIn)}. Anyone with the link can open it, so send it only to the person who needs it.`,
         `To destroy it before then, use destroy_secret with secret id ${secretId}.`,
     ].join('\n');
 };
@@ -181,6 +186,8 @@ const runTool = async (useTool: () => Promise<string>): Promise<CallToolResult> 
     try {
         return { content: [{ type: 'text', text: await useTool() }] };
     } catch (error) {
-        return { content: [{ type: 'text', text: describeFailure(error) }], isError: true };
+        const text = error instanceof ExistingFileError ? error.describeForMcp() : describeFailure(error);
+
+        return { content: [{ type: 'text', text }], isError: true };
     }
 };

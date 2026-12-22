@@ -90,9 +90,19 @@ To withdraw a request nobody has answered: `burnpass cancel <request id>`.
 
 ## When something fails
 
-- "That secret is gone": it was opened or destroyed, or it has expired. The user should ask the sender for a new link, and if they never opened this one, ask the sender to change the password too.
-- "This link looks changed or incomplete": the secret is still safe. The user should ask the sender for the full link.
-- "so it's saved in FILE instead": the secret was opened but could not be saved or copied where asked, so the CLI kept it in a private file in the BurnPass config folder. Tell the user where the file is. Never read the file yourself, because the secret must not enter the conversation.
-- "There's no reply yet": the other person hasn't answered the request.
-- "This link couldn't open the secret, and the secret is now deleted": the user should ask the sender for a new link.
-- A file "already exists": pick a new path, or use `--as NAME` to add to a `.env` file.
+- "This secret is no longer available": it may have expired, been opened, been deleted, or the link may be wrong. The user should ask the sender for a new link, and if they never opened this one, ask the sender to change the password too.
+- "This link looks changed or incomplete. The secret is still safe": the user should ask the sender for the full link.
+- "This link appears to have been changed. The secret couldn't be opened and has been deleted": the user should ask the sender for a new link.
+- "This link appears to have been changed. The reply couldn't be opened and has been deleted": the user should create a new request and ask the other person to reply again.
+- "This request is no longer available": it may have expired, been opened, or been cancelled, or the link may be wrong. The user should create a new request.
+- "No reply yet": the other person hasn't answered the request. Try again later.
+- "It's been saved to FILE instead": the secret was opened but could not be saved or copied where asked, so the CLI kept it in a private file in the BurnPass config folder. Tell the user where the file is. Never read the file yourself, because the secret must not enter the conversation.
+- "The secret was opened but couldn't be saved" or "The reply was opened but couldn't be saved": it's lost. The user should ask the sender for a new link, or create a new request.
+- "Invalid link. BurnPass links start with ...": the link is from another website, so nothing was opened. The user should check it with the person who sent it. Don't open it another way.
+- "That link is a request: someone is asking you for a secret": it's a request link, so the user should open it in a browser to reply.
+- "That isn't a link", "That isn't a link or an ID" or "That link doesn't open a secret": the text isn't a link BurnPass can use. The user should copy the whole link, or use the ID `burnpass share` or `burnpass request` printed.
+- "This computer didn't make a request with that ID" or "This computer didn't share a secret with that ID": the ID came from another computer. Run the command there, or use the full link.
+- A file "already exists": use a new file name, or add `--as NAME` to add to a `.env` file.
+- "Not a valid file name": the path is a folder. Add a file name to it.
+- "Too many tries in a row" or "BurnPass had a problem on its side": wait a minute and try again.
+- "Something went wrong": an error nothing else covers. Tell the user the message and don't retry in a loop.

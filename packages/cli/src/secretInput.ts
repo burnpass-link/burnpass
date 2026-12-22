@@ -62,7 +62,9 @@ const readSecretFileContents = async (source: SecretFileSource): Promise<string>
 };
 
 const rejectEmptySecret = (secret: string): string => {
-    if (secret === '') throw new CommandError('The secret is empty, so there is nothing to share.');
+    if (secret === '') {
+        throw new CommandError("The secret is empty, so there's nothing to share.");
+    }
 
     return secret;
 };
@@ -70,7 +72,9 @@ const rejectEmptySecret = (secret: string): string => {
 const readEnvironmentVariable = (name: string, env: NodeJS.ProcessEnv): string => {
     const variable = env[name];
 
-    if (variable === undefined) throw new CommandError(`The environment variable ${name} is not set.`);
+    if (variable === undefined) {
+        throw new CommandError(`The environment variable ${name} isn't set. Set it and run the command again.`);
+    }
 
     return variable;
 };
@@ -78,14 +82,16 @@ const readEnvironmentVariable = (name: string, env: NodeJS.ProcessEnv): string =
 const readEnvFileKey = async (path: string, key: string): Promise<string> => {
     const variable = parseEnv(await readFileContents(path))[key];
 
-    if (variable === undefined) throw new CommandError(`${path} has no ${key}.`);
+    if (variable === undefined) {
+        throw new CommandError(`${path} has no ${key} entry. Check the name you gave to --key.`);
+    }
 
     return variable;
 };
 
 const readFileContents = async (path: string): Promise<string> => {
     return readFile(path, 'utf8').catch(() => {
-        throw new CommandError(`Couldn't read ${path}.`);
+        throw new CommandError(describeUnreadableFile(path));
     });
 };
 
@@ -98,13 +104,17 @@ const readStdin = async (stdin: NodeJS.ReadableStream): Promise<string> => {
 
 const askForNewPassphrase = async ({ stdin, askHiddenQuestion }: Terminal): Promise<string> => {
     if (!stdin.isTTY) {
-        throw new CommandError('--passphrase asks in the terminal. Use --passphrase-env when there is no terminal.');
+        throw new CommandError(
+            "There's no terminal to type the passphrase in. Put it in an environment variable and use --passphrase-env NAME.",
+        );
     }
 
     const passphrase = await askHiddenQuestion('Passphrase: ');
     const confirmation = await askHiddenQuestion('Type the passphrase again: ');
 
-    if (passphrase !== confirmation) throw new CommandError("The passphrases don't match.");
+    if (passphrase !== confirmation) {
+        throw new CommandError("The two passphrases don't match. Run the command again.");
+    }
     if (passphrase === '')
         throw new CommandError('The passphrase is empty. Leave out --passphrase to share without one.');
 
@@ -113,13 +123,21 @@ const askForNewPassphrase = async ({ stdin, askHiddenQuestion }: Terminal): Prom
 
 const askForPassphraseToReveal = async ({ stdin, askHiddenQuestion }: Terminal): Promise<string> => {
     if (!stdin.isTTY) {
-        throw new CommandError('This secret needs a passphrase. Pass --passphrase-env NAME when there is no terminal.');
+        throw new CommandError(
+            "This secret needs a passphrase, and there's no terminal to type it in. Put it in an environment variable and use --passphrase-env NAME.",
+        );
     }
 
     const passphrase = await askHiddenQuestion('Passphrase: ');
-    if (passphrase === '') throw new CommandError('The passphrase is empty.');
+    if (passphrase === '') {
+        throw new CommandError('The passphrase is empty. Run the command again and type it.');
+    }
 
     return passphrase;
+};
+
+export const describeUnreadableFile = (path: string): string => {
+    return `Couldn't read ${path}. Check that it exists and that you can open it.`;
 };
 
 const withoutTrailingNewline = (text: string): string => {

@@ -31,11 +31,19 @@ export const savedLinksPath = (env: NodeJS.ProcessEnv): string => {
     return join(burnPassConfigFolder(env), 'links.json');
 };
 
+const parseSavedLinks = (contents: string, path: string): SavedLinksFile => {
+    try {
+        return JSON.parse(contents) as SavedLinksFile;
+    } catch {
+        throw new Error(`${path} isn't valid JSON`);
+    }
+};
+
 export const createSavedLinks = (path: string) => {
     const readSavedLinks = async (): Promise<SavedLinksFile> => {
         const contents = await readFile(path, 'utf8').catch(() => null);
 
-        return contents ? (JSON.parse(contents) as SavedLinksFile) : EMPTY_SAVED_LINKS;
+        return contents ? parseSavedLinks(contents, path) : EMPTY_SAVED_LINKS;
     };
 
     const writeSavedLinks = async ({ secrets, secretRequests }: SavedLinksFile): Promise<void> => {

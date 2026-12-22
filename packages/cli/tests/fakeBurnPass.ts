@@ -37,6 +37,7 @@ export const startFakeBurnPass = async () => {
     const secrets = new Map<string, StoredFakeSecret>();
     const secretRequests = new Map<string, StoredFakeSecretRequest>();
     const revealRequests: string[] = [];
+    const requests: string[] = [];
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
 
     const respond = (response: ServerResponse, status: number, body?: object) => {
@@ -55,6 +56,7 @@ export const startFakeBurnPass = async () => {
 
     const server = createServer(async (request, response) => {
         const route = `${request.method} ${request.url}`;
+        requests.push(route);
         const body = await readBody(request);
         const [, , resource, id, ...rest] = (request.url ?? '').split('/');
         const action = rest.join('/');
@@ -125,6 +127,7 @@ export const startFakeBurnPass = async () => {
         secrets,
         secretRequests,
         revealRequests,
+        requests,
         stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
     };
 };

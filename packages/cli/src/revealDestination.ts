@@ -1,5 +1,5 @@
 import { access, constants, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 import { CommandError, type Cli } from './cli.ts';
@@ -9,6 +9,20 @@ import type { UnsavedTexts } from './unsavedTexts.ts';
 
 export type FileDestination = { kind: 'file'; path: string } | { kind: 'envFile'; path: string; key: string };
 
+export type RevealedText = { kind: 'secret' | 'reply'; text: string };
+
+export class ExistingFileError extends CommandError {
+    constructor(readonly path: string) {
+        super(`${path} already exists. Use a new file name, or add --as NAME to add the secret to it as NAME.`);
+    }
+
+    describeForMcp(): string {
+        return `${this.path} already exists. Use a new file name, or give a key to add the secret to it.`;
+    }
+}
+
+class UnquotableEnvValueError extends Error {}
+
 export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | FileDestination;
 
 const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
@@ -16,14 +30,20 @@ const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export const readFileDestination = (path: string, key: string | undefined): FileDestination => {
     if (key === undefined) return { kind: 'file', path };
-    if (!ENV_KEY_PATTERN.test(key)) throw new CommandError(`${key} can't be used as a .env key.`);
+    if (!ENV_KEY_PATTERN.test(key)) {
+        throw new CommandError(
+            `${key} can't be used as a name in a .env file. Use letters, digits and _, and don't start with a digit.`,
+        );
+    }
 
     return { kind: 'envFile', path, key };
 };
 
 export const ensureDestinationIsReady = async (destination: RevealDestination, terminal: Terminal): Promise<void> => {
     if (destination.kind === 'clipboard' && !(await terminal.clipboard.isAvailable())) {
-        throw new CommandError("There's no clipboard here to copy it to. Pass --save-to PATH, or --print to print it.");
+        throw new CommandError(
+            "Can't reach a clipboard here. Add --save-to PATH to save the secret to a file, or --print to show it in the terminal.",
+        );
     }
     if (destination.kind === 'file' || destination.kind === 'envFile') await ensureFileDestinationIsReady(destination);
 };
@@ -39,40 +59,44 @@ export const ensureFileDestinationIsReady = async (destination: FileDestination)
 };
 
 export const saveRevealedText = async (
-    revealedText: string,
+    revealed: RevealedText,
     destination: RevealDestination,
     { terminal, unsavedTexts }: Pick<Cli, 'terminal' | 'unsavedTexts'>,
 ): Promise<void> => {
     switch (destination.kind) {
         case 'clipboard':
             await keepTextWhenSavingFails(
-                revealedText,
-                () => terminal.clipboard.copyUntilCleared(revealedText),
-                (keptPath) => `Couldn't copy the secret to your clipboard, so it's saved in ${keptPath} instead.`,
+                revealed,
+                () => terminal.clipboard.copyUntilCleared(revealed.text),
+                (keptPath) =>
+                    `Couldn't copy the secret to your clipboard. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`,
                 unsavedTexts,
             );
-            terminal.writeNotice(`Copied it to your clipboard. It clears in ${CLIPBOARD_CLEAR_DELAY_SECONDS} seconds.`);
+            terminal.writeNotice(
+                `Copied the secret to your clipboard. It will clear in ${CLIPBOARD_CLEAR_DELAY_SECONDS} seconds.`,
+            );
             return;
         case 'terminal':
-            terminal.writeOutput(revealedText);
+            terminal.writeOutput(revealed.text);
             return;
         case 'file':
         case 'envFile':
-            await saveToFileDestination(revealedText, destination, unsavedTexts);
+            await saveToFileDestination(revealed, destination, unsavedTexts);
             terminal.writeNotice(describeSavedFile(destination));
             return;
     }
 };
 
 export const saveToFileDestination = async (
-    revealedText: string,
+    revealed: RevealedText,
     destination: FileDestination,
     unsavedTexts: UnsavedTexts,
 ): Promise<void> => {
     await keepTextWhenSavingFails(
-        revealedText,
-        () => writeToFileDestination(revealedText, destination),
-        (keptPath) => `Couldn't save the secret to ${destination.path}, so it's saved in ${keptPath} instead.`,
+        revealed,
+        () => writeToFileDestination(revealed.text, destination),
+        (keptPath) =>
+            `Couldn't save the secret to ${destination.path}. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`,
         unsavedTexts,
     );
 };
@@ -80,9 +104,9 @@ export const saveToFileDestination = async (
 export const describeSavedFile = (destination: FileDestination): string => {
     switch (destination.kind) {
         case 'file':
-            return `Saved it to ${destination.path}.`;
+            return `Saved the secret to ${destination.path}.`;
         case 'envFile':
-            return `Saved it to ${destination.path} as ${destination.key}.`;
+            return `Saved the secret to ${destination.path} as ${destination.key}.`;
     }
 };
 
@@ -95,8 +119,13 @@ const writeToFileDestination = async (revealedText: string, destination: FileDes
     }
 };
 
+const LOST_MESSAGE_BY_KIND: Record<RevealedText['kind'], string> = {
+    secret: "The secret was opened but couldn't be saved. Ask the sender for a new link.",
+    reply: "The reply was opened but couldn't be saved. Create a new request and ask them to reply again.",
+};
+
 const keepTextWhenSavingFails = async (
-    revealedText: string,
+    revealed: RevealedText,
     save: () => Promise<void>,
     describeKept: (keptPath: string) => string,
     unsavedTexts: UnsavedTexts,
@@ -110,10 +139,8 @@ const keepTextWhenSavingFails = async (
         return;
     }
 
-    const keptPath = await unsavedTexts.keep(revealedText).catch(() => {
-        throw new CommandError(
-            "Couldn't save the secret anywhere, and it can't be opened again. Ask the sender for a new link.",
-        );
+    const keptPath = await unsavedTexts.keep(revealed.text).catch(() => {
+        throw new CommandError(LOST_MESSAGE_BY_KIND[revealed.kind]);
     });
 
     throw new CommandError(describeKept(keptPath));
@@ -133,36 +160,33 @@ const doesPathExist = (path: string): Promise<boolean> =>
 
 const ensureFolderCanBeWritten = async (folder: string): Promise<void> => {
     if (!(await isFolder(folder))) {
-        throw new CommandError(
-            `The folder ${folder} doesn't exist, so nothing was opened. Check the path and try again.`,
-        );
+        throw new CommandError(`The folder ${folder} doesn't exist. Create or choose a different path.`);
     }
 
     await access(folder, constants.W_OK | constants.X_OK).catch(() => {
-        throw new CommandError(
-            `Can't write to the folder ${folder}, so nothing was opened. Check the folder's permissions and try again.`,
-        );
+        throw new CommandError(`Can't write to the folder ${folder}. Check the folder's permissions and try again.`);
     });
 };
 
 const ensureNewFileCanBeCreated = async (path: string): Promise<void> => {
+    if (await isFolder(path)) {
+        throw new CommandError(`Not a valid file name: ${path} is a folder. Try ${join(path, 'secret.txt')}`);
+    }
     if (await doesPathExist(path)) {
-        throw new CommandError(describeExistingFile(path));
+        throw new ExistingFileError(path);
     }
 };
 
 const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
     if (await isFolder(path)) {
-        throw new CommandError(`${path} is a folder, not a file, so nothing was opened. Pick a .env file path.`);
+        throw new CommandError(`Not a valid file name: ${path} is a folder. Try ${join(path, '.env')}`);
     }
     if (!(await doesPathExist(path))) {
         return ensureFolderCanBeWritten(dirname(path));
     }
 
     await access(path, constants.R_OK | constants.W_OK).catch(() => {
-        throw new CommandError(
-            `Can't read and write ${path}, so nothing was opened. Check its permissions and try again.`,
-        );
+        throw new CommandError(`Can't read and write ${path}. Check the file's permissions and try again.`);
     });
 };
 
@@ -177,7 +201,7 @@ const readEnvFileContents = (path: string): Promise<string> =>
 
 const saveToFile = async (path: string, revealedText: string): Promise<void> => {
     await writeFile(path, revealedText, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
-        throw error.code === 'EEXIST' ? new CommandError(describeExistingFile(path)) : error;
+        throw error.code === 'EEXIST' ? new ExistingFileError(path) : error;
     });
 };
 
@@ -213,15 +237,13 @@ const formatEnvAssignment = (key: string, revealedText: string): string => {
         .map((quotedText) => `${key}=${quotedText}`)
         .find((candidate) => parseEnv(candidate)[key] === revealedText);
 
-    if (!assignment) throw new CommandError("This can't be written to a .env file as is. Save it without --as.");
+    if (!assignment) {
+        throw new UnquotableEnvValueError();
+    }
 
     return assignment;
 };
 
 const escapeRegExp = (text: string): string => {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-};
-
-const describeExistingFile = (path: string): string => {
-    return `${path} already exists, so it was left alone. Pick a new file, or name a key to write it into a .env file.`;
 };

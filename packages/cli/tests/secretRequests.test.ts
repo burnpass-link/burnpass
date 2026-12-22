@@ -1,5 +1,5 @@
 import { decrypt, encryptReply, importLabelKey, readRequestLink } from '@burnpass/crypto';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -87,7 +87,7 @@ test('a reply is copied to the clipboard and not printed when there is nowhere t
 
     expect(revealed.copiedToClipboard).toEqual(['office-guest-4417']);
     expect(revealed.output).toBe('');
-    expect(revealed.notices).toBe('Copied it to your clipboard. It clears in 45 seconds.');
+    expect(revealed.notices).toContain('Copied the secret to your clipboard.');
 });
 
 test('a reply is printed only when asked to', async () => {
@@ -107,7 +107,7 @@ test('a reply is not revealed when there is no clipboard to copy it to', async (
     const revealed = await runBurnPassInTest(['reveal', secretRequestId], { env, hasClipboard: false });
 
     expect(revealed.exitCode).toBe(1);
-    expect(revealed.notices).toContain("There's no clipboard here");
+    expect(revealed.notices).toContain('--save-to');
     expect(revealed.output).toBe('');
     expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
 });
@@ -120,7 +120,7 @@ test('a request with no reply yet stays saved for later', async () => {
     const later = await runBurnPassInTest(['reveal', secretRequestId], { env });
 
     expect(early.exitCode).toBe(1);
-    expect(early.notices).toBe("There's no reply yet.");
+    expect(early.notices).toBe('No reply yet. Try again later.');
     expect(later.copiedToClipboard).toEqual(['office-guest-4417']);
 });
 
@@ -157,4 +157,36 @@ test('a request made elsewhere is revealed from its reply link', async () => {
     });
 
     expect(revealed.copiedToClipboard).toEqual(['office-guest-4417']);
+});
+
+test('a reply that cannot be read is forgotten on this computer, since it cannot be opened again', async () => {
+    const { secretRequestId } = await requestSecret();
+    const otherRequest = await requestSecret();
+    await replyTo(otherRequest.run.output, 'office-guest-4417');
+    burnPass.secretRequests.get(secretRequestId)!.reply = burnPass.secretRequests.get(
+        otherRequest.secretRequestId,
+    )!.reply;
+
+    const failed = await runBurnPassInTest(['reveal', secretRequestId], { env });
+    const retried = await runBurnPassInTest(['reveal', secretRequestId], { env });
+
+    expect(failed.exitCode).toBe(1);
+    expect(failed.copiedToClipboard).toEqual([]);
+    expect(retried.notices).toContain("didn't make a request with that ID");
+});
+
+test('a reply that cannot be saved or kept tells the person to make a new request', async () => {
+    const { run, secretRequestId } = await requestSecret();
+    await replyTo(run.output, `it's "a" \`b\``);
+    const configFolder = join(workDirectory, 'config', 'burnpass');
+    await chmod(configFolder, 0o500);
+
+    const revealed = await runBurnPassInTest(
+        ['reveal', secretRequestId, '--save-to', join(workDirectory, '.env'), '--as', 'STRIPE_API_KEY'],
+        { env },
+    );
+    await chmod(configFolder, 0o700);
+
+    expect(revealed.exitCode).toBe(1);
+    expect(revealed.notices).toContain('new request');
 });

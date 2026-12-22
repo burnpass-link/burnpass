@@ -33,6 +33,12 @@ export interface NewSecretRequest {
     expiresIn: ExpiryOption;
 }
 
+export class UnreachableServerError extends Error {
+    constructor(host: string) {
+        super(`Couldn't reach ${host}. Check your internet connection and try again.`);
+    }
+}
+
 export class ApiRequestError extends Error {
     constructor(
         message: string,
@@ -87,6 +93,8 @@ export const createBurnPassClient = (origin: string) => {
                 ...(body ? { 'Content-Type': 'application/json' } : {}),
             },
             ...(body ? { body: JSON.stringify(body) } : {}),
+        }).catch(() => {
+            throw new UnreachableServerError(new URL(origin).host);
         });
 
         if (!response.ok) throw new ApiRequestError(await describeFailedResponse(response), response.status);
@@ -176,6 +184,13 @@ export const createBurnPassClient = (origin: string) => {
 export type BurnPassClient = ReturnType<typeof createBurnPassClient>;
 
 const describeFailedResponse = async (response: Response): Promise<string> => {
+    if (response.status === 429) {
+        return 'Too many tries in a row. Wait a minute and try again.';
+    }
+    if (response.status >= 500) {
+        return 'BurnPass had a problem on its side. Try again in a minute.';
+    }
+
     const body = (await response.json().catch(() => ({}))) as FailedResponseBody;
     const firstFieldError = Object.values(body.errors ?? {})[0]?.[0];
 
