@@ -1,5 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { access, chmod, constants, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+    access,
+    chmod,
+    constants,
+    mkdir,
+    open,
+    readFile,
+    realpath,
+    rename,
+    rm,
+    stat,
+    writeFile,
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -178,16 +190,31 @@ export const createSavedLinks = (
         await rm(claimPath, { recursive: true, force: true });
     };
 
+    const createLockFile = async (ownerId: string): Promise<boolean> => {
+        const lockFile = await open(lockPath, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+            return error.code === 'EEXIST' ? null : throwWriteFailure(error);
+        });
+
+        if (lockFile === null) {
+            return false;
+        }
+
+        await lockFile.writeFile(ownerId).catch(async (error: NodeJS.ErrnoException) => {
+            await lockFile.close().catch(() => undefined);
+            await rm(lockPath, { force: true }).catch(() => undefined);
+
+            return throwWriteFailure(error);
+        });
+        await lockFile.close();
+
+        return true;
+    };
+
     const acquireLock = async (ownerId: string): Promise<void> => {
         const giveUpAt = Date.now() + lockWaitLimitMs;
 
         while (Date.now() < giveUpAt) {
-            const wasAcquired = await writeFile(lockPath, ownerId, { flag: 'wx', mode: 0o600 }).then(
-                () => true,
-                (error: NodeJS.ErrnoException) => (error.code === 'EEXIST' ? false : throwUnwritable()),
-            );
-
-            if (wasAcquired) {
+            if (await createLockFile(ownerId)) {
                 return;
             }
 

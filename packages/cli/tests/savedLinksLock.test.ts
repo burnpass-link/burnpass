@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -108,4 +108,25 @@ test('a lock that stays fresh makes the wait end with a message', async () => {
 
     expect(failure?.message).toBe(`Can't write to ${path} because another BurnPass command is using it. Try again.`);
     expect(Date.now() - startedAt).toBeLessThan(2_000);
+});
+
+test('a stale lock another run has already claimed is left to that run until the claim itself goes stale', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'burnpass-claim-'));
+    const path = join(folder, 'links.json');
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    await writeFile(`${path}.lock`, 'a run that is gone');
+    await utimes(`${path}.lock`, aMinuteAgo, aMinuteAgo);
+    const { ino, mtimeMs } = await stat(`${path}.lock`);
+    await mkdir(`${path}.lock.claim-${ino}-${Math.floor(mtimeMs)}`);
+    const startedAt = Date.now();
+
+    await createSavedLinks(path, { staleLockMs: 300, lockWaitLimitMs: 5_000 }).secretRequests.save('abc', {
+        origin: 'https://burnpass.link',
+        replyLink: 'reply-link',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(250);
+    expect(Object.keys(JSON.parse(await readFile(path, 'utf8')).secretRequests)).toEqual(['abc']);
+    expect((await readdir(folder)).sort()).toEqual(['links.json']);
 });
