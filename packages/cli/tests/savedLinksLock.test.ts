@@ -106,8 +106,6 @@ test('a lock that stays fresh makes the wait end with a message', async () => {
         );
     clearInterval(keepFresh);
 
-    expect(failure?.message).toBe(
-        `Can't write to ${path} because another BurnPass command is still using it. Wait a minute and try again.`,
-    );
+    expect(failure?.message).toBe(`Can't write to ${path} because another BurnPass command is using it. Try again.`);
     expect(Date.now() - startedAt).toBeLessThan(2_000);
 });
