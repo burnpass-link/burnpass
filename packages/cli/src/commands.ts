@@ -7,7 +7,7 @@ import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import {
     REVEAL_OPTIONS,
     parseOptions,
-    readDashedIdsAfterTheOptions,
+    moveDashedIdsAfterTheOptions,
     readPassphraseSource,
     readPassphraseToRevealSource,
     readRequestLabel,
@@ -26,13 +26,13 @@ import {
     SECRET_REQUEST_CANCELLED_MESSAGE,
 } from './outcomeMessages.ts';
 import {
-    describeError,
+    describeFailure,
     describeUnknownCommand,
     MCP_TAKES_NO_ARGUMENTS_MESSAGE,
     SHARE_PASSPHRASE_TAKES_NO_ARGUMENTS_MESSAGE,
     SHARE_TAKES_NO_ARGUMENTS_MESSAGE,
 } from './optionErrors.ts';
-import { readPastedLink, refuseLink } from './pastedLinks.ts';
+import { readPastedLink, createLinkError } from './pastedLinks.ts';
 import { cancelSecretRequest, requestSecret, revealReply } from './secretRequests.ts';
 import { destroySecret, revealSecret, shareSecret } from './secrets.ts';
 import { readPassphrase, readSecret } from './secretInput.ts';
@@ -83,7 +83,7 @@ export const runBurnPass = async (args: string[], terminal: Terminal): Promise<n
         await runCommand(commandName, commandArgs, terminal);
         return 0;
     } catch (error) {
-        terminal.writeNotice(describeError(error));
+        terminal.writeNotice(describeFailure(error));
         return 1;
     }
 };
@@ -123,7 +123,7 @@ const runShare: Command = async (args, terminal) => {
 };
 
 const runDestroy: Command = async (args, terminal) => {
-    const { positionals } = parseArgs({ args: readDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
+    const { positionals } = parseArgs({ args: moveDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
 
     await destroySecret(readSingleArgument(positionals, 'destroy'), createCli(terminal));
     terminal.writeNotice(SECRET_DESTROYED_MESSAGE);
@@ -166,12 +166,12 @@ const runReveal: Command = async (args, terminal) => {
 
             return revealReply(pasted, destination, cli);
         default:
-            throw refuseLink(pasted, cli.origin, 'reveal');
+            throw createLinkError(pasted, cli.origin, 'reveal');
     }
 };
 
 const runCancel: Command = async (args, terminal) => {
-    const { positionals } = parseArgs({ args: readDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
+    const { positionals } = parseArgs({ args: moveDashedIdsAfterTheOptions(args, {}), allowPositionals: true });
 
     await cancelSecretRequest(readSingleArgument(positionals, 'cancel'), createCli(terminal));
     terminal.writeNotice(SECRET_REQUEST_CANCELLED_MESSAGE);

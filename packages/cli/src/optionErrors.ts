@@ -1,4 +1,7 @@
-import { describeFailure } from './cli.ts';
+import { ApiRequestError } from './burnPassClient.ts';
+import { CommandError } from './commandError.ts';
+import { SavedLinksFileError } from './savedLinks.ts';
+import { describeUnexpectedError } from './serverMessages.ts';
 
 export const HELP_HINT = 'Run burnpass help to see the options.';
 
@@ -18,8 +21,19 @@ export const SHARE_PASSPHRASE_TAKES_NO_ARGUMENTS_MESSAGE =
     'share takes no arguments. --passphrase asks for the passphrase; use --passphrase-env NAME to read it from an environment variable.';
 export const MCP_TAKES_NO_ARGUMENTS_MESSAGE = 'mcp takes no arguments. Use --folder PATH to allow a folder.';
 
-export const describeError = (error: unknown): string => {
-    return isArgumentError(error) ? describeArgumentError(error) : describeFailure(error);
+export const describeFailure = (error: unknown): string => {
+    if (isArgumentError(error)) {
+        return describeArgumentError(error);
+    }
+    if (isErrorWithOwnMessage(error)) {
+        return error.message;
+    }
+
+    return describeUnexpectedError(error instanceof Error ? error.message : String(error));
+};
+
+const isErrorWithOwnMessage = (error: unknown): error is Error => {
+    return error instanceof CommandError || error instanceof ApiRequestError || error instanceof SavedLinksFileError;
 };
 
 const describeArgumentError = (error: ArgumentError): string => {

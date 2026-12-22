@@ -1,7 +1,7 @@
 import { access, constants, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { CommandError, refuseWith } from './commandError.ts';
+import { CommandError, createCommandError } from './commandError.ts';
 import { type Cli } from './cli.ts';
 import { EnvFileIncompleteError, saveToEnvFile } from './envFile.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
@@ -50,7 +50,7 @@ export const readFileDestination = (path: string, key: string | undefined): File
         return { kind: 'file', path };
     }
     if (key.trim() === '') {
-        throw refuseWith(EMPTY_SAVE_KEY_MESSAGE);
+        throw createCommandError(EMPTY_SAVE_KEY_MESSAGE);
     }
     if (!ENV_KEY_PATTERN.test(key)) {
         throw new CommandError(describeInvalidEnvKey(key));
@@ -151,7 +151,7 @@ const createLostTextError = (kind: RevealedText['kind'], failure: unknown): Comm
         );
     }
 
-    return refuseWith(
+    return createCommandError(
         failure instanceof EnvFileIncompleteError
             ? describeLostReplyWithIncompleteFile(failure.path)
             : LOST_REPLY_MESSAGE,

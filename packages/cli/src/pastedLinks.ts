@@ -1,6 +1,6 @@
 import { readReplyLink, readRequestLink, readShareLink, type ReplyLink, type ShareLink } from '@burnpass/crypto';
 
-import { CommandError, refuseWith } from './commandError.ts';
+import { CommandError, createCommandError } from './commandError.ts';
 import {
     describeNotAValidLinkOrId,
     describeNothingGiven,
@@ -42,22 +42,22 @@ export const readPastedLink = (pastedText: string, origin: string): PastedLink =
     return new URL(text).host === new URL(origin).host ? readLinkOnThisServer(text) : { kind: 'linkFromOtherSite' };
 };
 
-export const refuseLink = (pasted: PastedLink, origin: string, command: LinkCommand): CommandError => {
+export const createLinkError = (pasted: PastedLink, origin: string, command: LinkCommand): CommandError => {
     switch (pasted.kind) {
         case 'linkFromOtherSite':
             return new CommandError(describeLinkFromOtherSite(origin));
         case 'nothing':
-            return refuseWith(describeNothingGiven(command));
+            return createCommandError(describeNothingGiven(command));
         case 'notALink':
-            return refuseWith(describeNotAValidLinkOrId(command));
+            return createCommandError(describeNotAValidLinkOrId(command));
         case 'incompleteReplyLink':
             return command === 'destroy'
-                ? refuseWith(describeWrongLink(command))
-                : new CommandError(INCOMPLETE_LINK_MESSAGE);
+                ? createCommandError(describeWrongLink(command))
+                : createCommandError({ cli: INCOMPLETE_LINK_MESSAGE, mcp: describeNotAValidLinkOrId(command).mcp });
         case 'requestLink':
-            return refuseWith(describeRequestLink(command));
+            return createCommandError(describeRequestLink(command));
         default:
-            return refuseWith(describeWrongLink(command));
+            return createCommandError(describeWrongLink(command));
     }
 };
 

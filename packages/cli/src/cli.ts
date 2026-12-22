@@ -1,16 +1,9 @@
 import { BURNPASS_ORIGIN } from '@burnpass/crypto';
 
 import { CommandError } from './commandError.ts';
-import { ApiRequestError, createBurnPassClient, type BurnPassClient } from './burnPassClient.ts';
-import {
-    burnPassConfigFolder,
-    createSavedLinks,
-    SavedLinksFileError,
-    savedLinksPath,
-    type SavedLinks,
-} from './savedLinks.ts';
+import { createBurnPassClient, type BurnPassClient } from './burnPassClient.ts';
+import { burnPassConfigFolder, createSavedLinks, savedLinksPath, type SavedLinks } from './savedLinks.ts';
 import { describeInvalidOrigin } from './inputMessages.ts';
-import { describeUnexpectedError } from './serverMessages.ts';
 import type { Terminal } from './terminal.ts';
 import { createUnsavedTexts, type UnsavedTexts } from './unsavedTexts.ts';
 
@@ -38,18 +31,6 @@ export const createBurnPassConnection = (env: NodeJS.ProcessEnv): BurnPassConnec
 
 export const createCli = (terminal: Terminal): Cli => {
     return { ...createBurnPassConnection(terminal.env), terminal };
-};
-
-export const describeFailure = (error: unknown): string => {
-    if (isErrorWithOwnMessage(error)) {
-        return error.message;
-    }
-
-    return describeUnexpectedError(error instanceof Error ? error.message : String(error));
-};
-
-const isErrorWithOwnMessage = (error: unknown): error is Error => {
-    return error instanceof CommandError || error instanceof ApiRequestError || error instanceof SavedLinksFileError;
 };
 
 const readOrigin = (origin: string): string => {
