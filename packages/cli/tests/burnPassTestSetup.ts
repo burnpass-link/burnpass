@@ -1,4 +1,4 @@
-import { readRequestLink } from '@burnpass/crypto';
+import { encryptReply, readRequestLink } from '@burnpass/crypto';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +33,11 @@ export const setUpBurnPassTest = () => {
         },
         shareSecret: async () =>
             (await runBurnPassInTest(['share'], { env: state.env, stdin: 'staging-db-password' })).output,
+        replyTo: async (requestLink: string, reply: string) => {
+            const { secretRequestId, keys } = readRequestLink(requestLink)!;
+            const { publicKey, ...encrypted } = await encryptReply(reply, keys.publicKey);
+            state.burnPass.secretRequests.get(secretRequestId)!.reply = { ...encrypted, public_key: publicKey };
+        },
         requestSecret: async () => {
             const requestLink = (await runBurnPassInTest(['request', 'Stripe API key'], { env: state.env })).output;
             const { secretRequestId } = readRequestLink(requestLink)!;

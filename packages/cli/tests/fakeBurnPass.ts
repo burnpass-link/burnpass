@@ -33,7 +33,7 @@ const isKeyCheckRefused = (secret: StoredFakeSecret, sentKeyCheck: string | unde
     return secret.key_check !== sentKeyCheck;
 };
 
-export const startFakeBurnPass = async () => {
+export const startFakeBurnPass = async (ids: string[] = []) => {
     const secrets = new Map<string, StoredFakeSecret>();
     const secretRequests = new Map<string, StoredFakeSecretRequest>();
     const revealRequests: string[] = [];
@@ -62,7 +62,7 @@ export const startFakeBurnPass = async () => {
         const action = rest.join('/');
 
         if (route === 'POST /api/secrets') {
-            const secretId = randomUUID().slice(0, 8);
+            const secretId = ids.shift() ?? randomUUID().slice(0, 8);
             const manageToken = randomUUID();
             secrets.set(secretId, { ...body, manageToken });
             return respond(response, 201, { id: secretId, manage_token: manageToken, expires_at: expiresAt });
@@ -96,7 +96,7 @@ export const startFakeBurnPass = async () => {
             return respond(response, 204);
         }
         if (route === 'POST /api/secret-requests') {
-            const secretRequestId = randomUUID().slice(0, 8);
+            const secretRequestId = ids.shift() ?? randomUUID().slice(0, 8);
             const manageToken = randomUUID();
             secretRequests.set(secretRequestId, { ...body, manageToken, reply: null });
             return respond(response, 201, { id: secretRequestId, manage_token: manageToken, expires_at: expiresAt });
@@ -128,6 +128,7 @@ export const startFakeBurnPass = async () => {
         secretRequests,
         revealRequests,
         requests,
+        ids,
         stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
     };
 };
