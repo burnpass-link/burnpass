@@ -144,7 +144,7 @@ export const createSavedLinks = (
 
     const throwBusy = (): never => {
         throw new SavedLinksFileError(
-            `Can't write to ${path} because another BurnPass command is still using it. Wait a minute and try again.`,
+            `Can't write to ${path} because another BurnPass command is using it. Try again.`,
         );
     };
 
