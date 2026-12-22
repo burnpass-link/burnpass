@@ -1,8 +1,5 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { setUpBurnPassTest } from './burnPassTestSetup.ts';
@@ -61,17 +58,11 @@ test('a server that cannot be reached is named', async () => {
     expect(failed.notices).toContain(`Couldn't reach ${new URL(origin).host}`);
 });
 
-test('an error nothing else covers is shown with its own words, and never with what is inside the saved links file', async () => {
-    const configFolder = join(await mkdtemp(join(tmpdir(), 'burnpass-cli-')), 'burnpass');
-    await mkdir(configFolder);
-    await writeFile(join(configFolder, 'links.json'), 'manage-token-9f3a');
+test('an error nothing else covers is shown with its own words', async () => {
+    const origin = await startServerAnswering(200, null);
 
-    const failed = await runBurnPassInTest(['share'], {
-        env: { ...fixture.env, XDG_CONFIG_HOME: join(configFolder, '..') },
-        stdin: 'staging-db-password',
-    });
+    const failed = await shareAgainst(origin);
 
     expect(failed.exitCode).toBe(1);
-    expect(failed.notices).toContain('Something went wrong');
-    expect(failed.notices).not.toContain('manage-tok');
+    expect(failed.notices).toBe('Something went wrong: Unexpected end of JSON input. Try again.');
 });

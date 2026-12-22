@@ -1,6 +1,8 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { access, chmod, constants, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 
 export interface SavedSecret {
     origin: string;
@@ -19,7 +21,11 @@ interface SavedLinksFile {
     secretRequests: Record<string, SavedSecretRequest>;
 }
 
+export class SavedLinksFileError extends Error {}
+
 const EMPTY_SAVED_LINKS: SavedLinksFile = { secrets: {}, secretRequests: {} };
+const STALE_LOCK_MS = 10_000;
+const LOCK_RETRY_MS = 20;
 
 export const burnPassConfigFolder = (env: NodeJS.ProcessEnv): string => {
     const configDirectory = env.XDG_CONFIG_HOME || join(homedir(), '.config');
@@ -31,57 +37,33 @@ export const savedLinksPath = (env: NodeJS.ProcessEnv): string => {
     return join(burnPassConfigFolder(env), 'links.json');
 };
 
-const parseSavedLinks = (contents: string, path: string): SavedLinksFile => {
-    try {
-        return JSON.parse(contents) as SavedLinksFile;
-    } catch {
-        throw new Error(`${path} isn't valid JSON`);
-    }
+export const forgetSavedLinkIfPossible = (forget: () => Promise<void>): Promise<void> => {
+    return forget().catch(() => undefined);
 };
 
-export const createSavedLinks = (path: string) => {
-    const readSavedLinks = async (): Promise<SavedLinksFile> => {
-        const contents = await readFile(path, 'utf8').catch(() => null);
-
-        return contents ? parseSavedLinks(contents, path) : EMPTY_SAVED_LINKS;
-    };
-
-    const writeSavedLinks = async ({ secrets, secretRequests }: SavedLinksFile): Promise<void> => {
-        const unexpired = { secrets: withoutExpired(secrets), secretRequests: withoutExpired(secretRequests) };
-
-        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-        await writeFile(path, JSON.stringify(unexpired, null, 4), { mode: 0o600 });
-        await chmod(path, 0o600);
-    };
-
-    const savedLinksOfKind = <Kind extends keyof SavedLinksFile>(kind: Kind) => {
-        type Saved = SavedLinksFile[Kind][string];
-
-        return {
-            save: async (id: string, saved: Saved): Promise<void> => {
-                const savedLinks = await readSavedLinks();
-                await writeSavedLinks({ ...savedLinks, [kind]: { ...savedLinks[kind], [id]: saved } });
-            },
-
-            find: async (id: string): Promise<Saved | null> => {
-                return ((await readSavedLinks())[kind][id] as Saved | undefined) ?? null;
-            },
-
-            forget: async (id: string): Promise<void> => {
-                const savedLinks = await readSavedLinks();
-                const { [id]: _forgotten, ...remaining } = savedLinks[kind];
-                await writeSavedLinks({ ...savedLinks, [kind]: remaining });
-            },
-        };
-    };
-
-    return {
-        secrets: savedLinksOfKind('secrets'),
-        secretRequests: savedLinksOfKind('secretRequests'),
-    };
+const isRecord = (candidate: unknown): candidate is Record<string, unknown> => {
+    return typeof candidate === 'object' && candidate !== null && !Array.isArray(candidate);
 };
 
-export type SavedLinks = ReturnType<typeof createSavedLinks>;
+const isSavedLinksFile = (candidate: unknown): candidate is SavedLinksFile => {
+    return isRecord(candidate) && isRecord(candidate.secrets) && isRecord(candidate.secretRequests);
+};
+
+const isMissingPathError = (error: NodeJS.ErrnoException): boolean => {
+    return error.code === 'ENOENT' || error.code === 'ENOTDIR';
+};
+
+const doesPathExist = (path: string): Promise<boolean> =>
+    access(path).then(
+        () => true,
+        () => false,
+    );
+
+const isLockStale = (lockPath: string): Promise<boolean> =>
+    stat(lockPath).then(
+        (found) => Date.now() - found.mtimeMs > STALE_LOCK_MS,
+        () => false,
+    );
 
 const withoutExpired = <Saved extends { expiresAt: string }>(
     savedById: Record<string, Saved>,
@@ -90,3 +72,120 @@ const withoutExpired = <Saved extends { expiresAt: string }>(
 
     return Object.fromEntries(Object.entries(savedById).filter(([, saved]) => Date.parse(saved.expiresAt) > now));
 };
+
+export const createSavedLinks = (path: string) => {
+    const lockPath = `${path}.lock`;
+
+    const throwUnreadable = (): never => {
+        throw new SavedLinksFileError(`Can't read ${path}. Rename the file and try again.`);
+    };
+
+    const throwUnwritable = (): never => {
+        throw new SavedLinksFileError(`Can't write to ${path}. Check the file's permissions and try again.`);
+    };
+
+    const readSavedLinks = async (): Promise<SavedLinksFile> => {
+        const contents = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+            return isMissingPathError(error) ? null : throwUnreadable();
+        });
+
+        if (contents === null) {
+            return EMPTY_SAVED_LINKS;
+        }
+
+        const savedLinks: unknown = (() => {
+            try {
+                return JSON.parse(contents);
+            } catch {
+                return null;
+            }
+        })();
+
+        return isSavedLinksFile(savedLinks) ? savedLinks : throwUnreadable();
+    };
+
+    const ensureFileCanBeWritten = async (): Promise<void> => {
+        const folder = dirname(path);
+
+        await mkdir(folder, { recursive: true, mode: 0o700 }).catch(throwUnwritable);
+        await access(folder, constants.W_OK | constants.X_OK).catch(throwUnwritable);
+
+        if (await doesPathExist(path)) {
+            await access(path, constants.W_OK).catch(throwUnwritable);
+        }
+    };
+
+    const acquireLock = async (): Promise<void> => {
+        for (;;) {
+            const wasAcquired = await mkdir(lockPath, { mode: 0o700 }).then(
+                () => true,
+                (error: NodeJS.ErrnoException) => (error.code === 'EEXIST' ? false : throwUnwritable()),
+            );
+
+            if (wasAcquired) {
+                return;
+            }
+            if (await isLockStale(lockPath)) {
+                await rm(lockPath, { recursive: true, force: true });
+            } else {
+                await wait(LOCK_RETRY_MS + Math.random() * LOCK_RETRY_MS);
+            }
+        }
+    };
+
+    const changeSavedLinks = async (change: (savedLinks: SavedLinksFile) => SavedLinksFile): Promise<void> => {
+        await ensureFileCanBeWritten();
+        await acquireLock();
+
+        try {
+            const { secrets, secretRequests } = change(await readSavedLinks());
+            const unexpired = { secrets: withoutExpired(secrets), secretRequests: withoutExpired(secretRequests) };
+            const temporaryPath = `${path}.${randomUUID().slice(0, 8)}.tmp`;
+
+            await writeFile(temporaryPath, JSON.stringify(unexpired, null, 4), { mode: 0o600 });
+            await rename(temporaryPath, path).catch(async () => {
+                await rm(temporaryPath, { force: true });
+                return throwUnwritable();
+            });
+            await chmod(path, 0o600);
+        } finally {
+            await rm(lockPath, { recursive: true, force: true }).catch(() => undefined);
+        }
+    };
+
+    const savedLinksOfKind = <Kind extends keyof SavedLinksFile>(kind: Kind) => {
+        type Saved = SavedLinksFile[Kind][string];
+
+        return {
+            save: (id: string, saved: Saved): Promise<void> => {
+                return changeSavedLinks((savedLinks) => ({
+                    ...savedLinks,
+                    [kind]: { ...savedLinks[kind], [id]: saved },
+                }));
+            },
+
+            find: async (id: string): Promise<Saved | null> => {
+                return ((await readSavedLinks())[kind][id] as Saved | undefined) ?? null;
+            },
+
+            forget: (id: string): Promise<void> => {
+                return changeSavedLinks((savedLinks) => {
+                    const { [id]: _forgotten, ...remaining } = savedLinks[kind];
+
+                    return { ...savedLinks, [kind]: remaining };
+                });
+            },
+        };
+    };
+
+    return {
+        ensureCanBeUsed: async (): Promise<void> => {
+            await readSavedLinks();
+            await ensureFileCanBeWritten();
+        },
+        secrets: savedLinksOfKind('secrets'),
+        secretRequests: savedLinksOfKind('secretRequests'),
+    };
+};
+
+export type SavedLinks = ReturnType<typeof createSavedLinks>;

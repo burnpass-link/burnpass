@@ -16,7 +16,9 @@ const EXPIRY_DESCRIPTION_BY_OPTION: Record<ExpiryOption, string> = {
 export const readExpiry = (expires: string | undefined): ExpiryOption => {
     const expiry = expires ?? DEFAULT_EXPIRY;
 
-    if (!isExpiryOption(expiry)) throw new CommandError(`--expires takes one of ${EXPIRY_OPTIONS.join(', ')}.`);
+    if (!isExpiryOption(expiry)) {
+        throw new CommandError(`--expires takes one of ${EXPIRY_OPTIONS.join(', ')}.`);
+    }
 
     return expiry;
 };

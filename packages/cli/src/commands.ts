@@ -1,4 +1,4 @@
-import { parseArgs } from 'node:util';
+import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 
 import packageJson from '../package.json' with { type: 'json' };
 import { CommandError, createCli, describeFailure } from './cli.ts';
@@ -94,17 +94,13 @@ export const runBurnPass = async (args: string[], terminal: Terminal): Promise<n
 };
 
 const runShare: Command = async (args, terminal) => {
-    const { values: options, positionals } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: {
-            env: { type: 'string' },
-            file: { type: 'string' },
-            key: { type: 'string' },
-            expires: { type: 'string' },
-            passphrase: { type: 'boolean' },
-            'passphrase-env': { type: 'string' },
-        },
+    const { values: options, positionals } = parseOptions(args, {
+        env: { type: 'string' },
+        file: { type: 'string' },
+        key: { type: 'string' },
+        expires: { type: 'string' },
+        passphrase: { type: 'boolean' },
+        'passphrase-env': { type: 'string' },
     });
 
     if (positionals.length > 0) {
@@ -141,10 +137,9 @@ const runDestroy: Command = async (args, terminal) => {
 };
 
 const runRequest: Command = async (args, terminal) => {
-    const { values: options, positionals } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: { name: { type: 'string' }, expires: { type: 'string' } },
+    const { values: options, positionals } = parseOptions(args, {
+        name: { type: 'string' },
+        expires: { type: 'string' },
     });
 
     const label = readRequestLabel(positionals);
@@ -163,11 +158,10 @@ const runRequest: Command = async (args, terminal) => {
 };
 
 const runReveal: Command = async (args, terminal) => {
-    const { values: options, positionals } = parseArgs({
-        args: readDashedIdsAfterTheOptions(args, REVEAL_OPTIONS),
-        allowPositionals: true,
-        options: REVEAL_OPTIONS,
-    });
+    const { values: options, positionals } = parseOptions(
+        readDashedIdsAfterTheOptions(args, REVEAL_OPTIONS),
+        REVEAL_OPTIONS,
+    );
     const text = readSingleArgument(positionals, REVEAL_ARGUMENT_MESSAGES);
     const destination = readRevealDestination(options);
     const passphraseEnv = options['passphrase-env'];
@@ -197,11 +191,7 @@ const runCancel: Command = async (args, terminal) => {
 };
 
 const runMcp: Command = async (args, terminal) => {
-    const { values: options, positionals } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: { folder: { type: 'string', multiple: true } },
-    });
+    const { values: options, positionals } = parseOptions(args, { folder: { type: 'string', multiple: true } });
 
     if (positionals.length > 0) {
         throw new CommandError("mcp doesn't take anything after it. Use --folder PATH to allow a folder.");
@@ -222,11 +212,17 @@ const COMMAND_BY_NAME = new Map<string, Command>([
 ]);
 
 const runCommand = async (commandName: string, commandArgs: string[], terminal: Terminal): Promise<void> => {
-    if (HELP_COMMANDS.has(commandName)) return terminal.writeOutput(USAGE);
-    if (VERSION_COMMANDS.has(commandName)) return terminal.writeOutput(packageJson.version);
+    if (HELP_COMMANDS.has(commandName)) {
+        return terminal.writeOutput(USAGE);
+    }
+    if (VERSION_COMMANDS.has(commandName)) {
+        return terminal.writeOutput(packageJson.version);
+    }
 
     const command = COMMAND_BY_NAME.get(commandName);
-    if (!command) throw new CommandError(`There's no "${commandName}" command. Run burnpass help to see them.`);
+    if (!command) {
+        throw new CommandError(`There's no "${commandName}" command. Run burnpass help to see them.`);
+    }
 
     await command(commandArgs, terminal);
 };
@@ -250,6 +246,17 @@ const isLongOptionWaitingForValue = (arg: string | undefined, knownOptions: Opti
     const name = arg?.startsWith('--') ? arg.slice(2).split('=')[0] : null;
 
     return name !== null && knownOptions[name]?.type === 'string' && !arg?.includes('=');
+};
+
+const parseOptions = <Options extends ParseArgsOptionsConfig>(args: string[], options: Options) => {
+    const parsed = parseArgs({ args, allowPositionals: true, options });
+    const emptyOption = Object.entries(parsed.values).find(([, value]) => [value].flat().includes(''));
+
+    if (emptyOption) {
+        throw new CommandError(`--${emptyOption[0]} needs a value after it. ${HELP_HINT}`);
+    }
+
+    return parsed;
 };
 
 const readSingleArgument = (
@@ -278,15 +285,23 @@ const readRequestLabel = (positionals: string[]): string => {
 };
 
 const readSecretSource = (options: { env?: string; file?: string; key?: string }): SecretSource => {
-    if (options.env && options.file) {
+    const hasEnvAndFile = Boolean(options.env && options.file);
+    const hasKeyWithoutFile = Boolean(options.key && !options.file);
+
+    if (hasEnvAndFile) {
         throw new CommandError('Use either --env or --file, not both.');
     }
-    if (options.key && !options.file) {
+    if (hasKeyWithoutFile) {
         throw new CommandError('--key picks one entry from a .env file, so add --file PATH.');
     }
-    if (options.env) return { kind: 'env', name: options.env };
-    if (options.file && options.key) return { kind: 'envFile', path: options.file, key: options.key };
-    if (options.file) return { kind: 'file', path: options.file };
+    if (options.env) {
+        return { kind: 'env', name: options.env };
+    }
+    if (options.file) {
+        return options.key
+            ? { kind: 'envFile', path: options.file, key: options.key }
+            : { kind: 'file', path: options.file };
+    }
 
     return { kind: 'terminal' };
 };
@@ -294,10 +309,14 @@ const readSecretSource = (options: { env?: string; file?: string; key?: string }
 const readPassphraseSource = (options: { passphrase?: boolean; 'passphrase-env'?: string }): PassphraseSource => {
     const passphraseEnv = options['passphrase-env'];
 
-    if (options.passphrase && passphraseEnv) {
+    const hasBothPassphraseOptions = Boolean(options.passphrase && passphraseEnv);
+
+    if (hasBothPassphraseOptions) {
         throw new CommandError('Use either --passphrase or --passphrase-env, not both.');
     }
-    if (passphraseEnv) return { kind: 'env', name: passphraseEnv };
+    if (passphraseEnv) {
+        return { kind: 'env', name: passphraseEnv };
+    }
 
     return options.passphrase ? { kind: 'terminal' } : { kind: 'none' };
 };
@@ -315,13 +334,18 @@ const readRevealDestination = ({
     as?: string;
     print?: boolean;
 }): RevealDestination => {
-    if (shouldPrint && saveTo) {
+    const hasBothSaveToAndPrint = Boolean(shouldPrint && saveTo);
+    const hasAsWithoutSaveTo = Boolean(key && !saveTo);
+
+    if (hasBothSaveToAndPrint) {
         throw new CommandError('Use either --save-to or --print, not both.');
     }
-    if (key && !saveTo) {
+    if (hasAsWithoutSaveTo) {
         throw new CommandError('--as sets the name to save the secret under in a .env file, so add --save-to PATH.');
     }
-    if (saveTo) return readFileDestination(saveTo, key);
+    if (saveTo) {
+        return readFileDestination(saveTo, key);
+    }
 
     return shouldPrint ? { kind: 'terminal' } : { kind: 'clipboard' };
 };
@@ -333,13 +357,16 @@ const describeError = (error: unknown): string => {
 const describeArgumentError = (error: ArgumentError): string => {
     const optionName = /'(--?[\w-]+)/.exec(error.message)?.[1];
 
-    if (isUnknownOption(error) && optionName) {
+    if (!optionName) {
+        return `${error.message}\n${HELP_HINT}`;
+    }
+    if (isUnknownOption(error)) {
         return `There's no option ${optionName}. ${HELP_HINT}`;
     }
-    if (isOptionMissingItsValue(error) && optionName) {
+    if (isOptionMissingItsValue(error)) {
         return `${optionName} needs a value after it. ${HELP_HINT}`;
     }
-    if (isOptionGivenAValueItDoesNotTake(error) && optionName) {
+    if (isOptionGivenAValueItDoesNotTake(error)) {
         return `${optionName} doesn't take a value. ${HELP_HINT}`;
     }
 

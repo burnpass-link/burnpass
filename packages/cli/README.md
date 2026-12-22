@@ -103,9 +103,11 @@ It only reads and writes files inside `--folder`, which defaults to the folder i
 
 ## What's kept on your computer
 
-Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire.
+Manage tokens and reply links are saved in `~/.config/burnpass/links.json` (or under `$XDG_CONFIG_HOME`), readable only by you. Entries are removed once they're used or expire. `share` and `request` check the file first and stop before sending anything if it's damaged (rename it) or can't be written. If several commands save at once, they take turns, so no link is lost.
 
 `reveal` checks where the secret will be saved before it opens anything. If saving or copying still fails after the secret is open, the secret is kept in a new file in the same folder, readable only by you, and the message says where. Delete that file once you've moved the secret.
+
+When `--save-to` adds a key to an existing `.env` file, the old contents are first copied to a private file in the same folder, and the copy is deleted once the write works. If the write fails, the file is put back. Only if that fails too does the message tell you where the copy is.
 
 Set `BURNPASS_ORIGIN` to point the CLI at another BurnPass server.
 

@@ -219,3 +219,17 @@ test('a reply is not saved onto a file that already exists, and the tool asks fo
     expect(saved.text).not.toContain('--as');
     expect(burnPass.secretRequests.get(secretRequestId)?.reply).not.toBeNull();
 });
+
+test('eight requests made in one go keep all eight reply links', async () => {
+    const requested = await Promise.all(
+        Array.from({ length: 8 }, (_, number) => callTool('request_secret', { label: `Key number ${number}` })),
+    );
+
+    const { secretRequests } = JSON.parse(
+        await readFile(join(workDirectory, 'config', 'burnpass', 'links.json'), 'utf8'),
+    );
+
+    expect(requested.map(({ isError }) => isError)).toEqual(Array(8).fill(false));
+    expect(Object.keys(secretRequests)).toHaveLength(8);
+    expect(burnPass.secretRequests.size).toBe(8);
+});

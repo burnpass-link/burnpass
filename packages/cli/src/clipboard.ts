@@ -36,7 +36,9 @@ export const createSystemClipboard = (env: NodeJS.ProcessEnv): Clipboard => {
 
     return {
         isAvailable: async () => {
-            if (!commands) return false;
+            if (!commands) {
+                return false;
+            }
 
             const executables = await Promise.all(
                 [commands.copy[0], commands.paste[0]].map((name) => isExecutableOnPath(name, env)),
@@ -46,7 +48,9 @@ export const createSystemClipboard = (env: NodeJS.ProcessEnv): Clipboard => {
         },
 
         copyUntilCleared: async (text) => {
-            if (!commands) throw new Error('There is no clipboard on this computer.');
+            if (!commands) {
+                throw new Error('There is no clipboard on this computer.');
+            }
 
             await runWithInput(commands.copy, text);
             clearLaterIfUnchanged(commands, text, env);
@@ -61,7 +65,9 @@ const findClipboardCommands = (env: NodeJS.ProcessEnv): ClipboardCommands | null
         case 'win32':
             return { copy: ['clip'], paste: ['powershell', '-NoProfile', '-Command', 'Get-Clipboard -Raw'] };
         default:
-            if (env.WAYLAND_DISPLAY) return { copy: ['wl-copy'], paste: ['wl-paste', '--no-newline'] };
+            if (env.WAYLAND_DISPLAY) {
+                return { copy: ['wl-copy'], paste: ['wl-paste', '--no-newline'] };
+            }
             if (env.DISPLAY) {
                 return {
                     copy: ['xclip', '-selection', 'clipboard'],
