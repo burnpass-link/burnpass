@@ -13,7 +13,8 @@ import {
     describeLockedEnvFile,
     describeLockedFolder,
     describeMissingFolder,
-    describeUnusablePath,
+    describePathWithForbiddenCharacter,
+    describeTooLongPath,
     EMPTY_SAVE_KEY_MESSAGE,
     NO_CLIPBOARD_MESSAGE,
 } from './inputMessages.ts';
@@ -204,12 +205,13 @@ const doesPathExist = (path: string): Promise<boolean> =>
         () => false,
     );
 
-const UNUSABLE_PATH_CODES = new Set(['ENAMETOOLONG', 'ERR_INVALID_ARG_VALUE']);
-
 const ensurePathIsUsable = async (path: string, displayedPath: string): Promise<void> => {
     await lstat(path).catch((error: NodeJS.ErrnoException) => {
-        if (UNUSABLE_PATH_CODES.has(error.code ?? '')) {
-            throw new CommandError(describeUnusablePath(displayedPath));
+        if (error.code === 'ENAMETOOLONG') {
+            throw new CommandError(describeTooLongPath(displayedPath));
+        }
+        if (error.code === 'ERR_INVALID_ARG_VALUE') {
+            throw new CommandError(describePathWithForbiddenCharacter(displayedPath));
         }
     });
 };

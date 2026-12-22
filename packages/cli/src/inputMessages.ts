@@ -93,8 +93,10 @@ export const describeMissingFolder = (folder: string): string =>
     `The folder ${folder} doesn't exist. Create or choose a different path.`;
 export const describeMissingFolderForPath = (path: string): string =>
     `The folder for ${path} doesn't exist. Create or choose a different path.`;
-export const describeUnusablePath = (path: string): string => `Can't use ${path} as a file name.`;
-export const describeFileInsteadOfFolder = (path: string): string => `${path} is a file, not a folder.`;
+export const describeTooLongPath = (path: string): string => `Not a valid file name: ${path} is too long.`;
+export const describePathWithForbiddenCharacter = (path: string): string =>
+    `Not a valid file name: ${path} has a character that isn't allowed.`;
+export const describeFileInsteadOfFolder = (path: string): string => `Not a valid folder: ${path} is a file.`;
 export const describeLockedFolder = (folder: string): string =>
     `Can't write to the folder ${folder}. Check the folder's permissions and try again.`;
 export const describeFolderInsteadOfFile = (path: string, exampleName: string): string =>

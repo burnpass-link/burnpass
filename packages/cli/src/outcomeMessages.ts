@@ -41,13 +41,13 @@ export const SECRET_CUT_OFF_MESSAGE =
     "The server's response was cut off before the full secret arrived. The secret has already been deleted from the server, so ask the sender for a new link.";
 export const describeSecretConnectionClosed = (host: string): string =>
     `The connection to ${host} closed before the secret arrived, so it may already be deleted. Try again. If it's gone, ask the sender for a new link.`;
-export const describeDestroyConnectionClosed = (host: string): AudienceMessage => ({
-    cli: `The connection to ${host} closed before it answered, so the secret may already be destroyed. Run burnpass destroy again to check.`,
-    mcp: `The connection to ${host} closed before it answered, so the secret may already be destroyed. Call destroy_secret again to check.`,
+export const describeDestroyConnectionClosed = (host: string, secretId: string): AudienceMessage => ({
+    cli: `The connection to ${host} closed before the server answered. Secret ${secretId} may already be deleted. Run burnpass destroy ${secretId} again to check. If it's already gone, this attempt may have deleted it.`,
+    mcp: `The connection to ${host} closed before the server answered. Secret ${secretId} may already be deleted. Call destroy_secret again to check. If it's already gone, this attempt may have deleted it.`,
 });
-export const describeCancelConnectionClosed = (host: string): AudienceMessage => ({
-    cli: `The connection to ${host} closed before it answered, so the request may already be cancelled. Run burnpass cancel again to check.`,
-    mcp: `The connection to ${host} closed before it answered, so the request may already be cancelled. Call cancel_secret_request again to check.`,
+export const describeCancelConnectionClosed = (host: string, secretRequestId: string): AudienceMessage => ({
+    cli: `The connection to ${host} closed before the server answered. Request ${secretRequestId} may already be cancelled. Run burnpass cancel ${secretRequestId} again to check. If no request is found, this attempt may have cancelled it.`,
+    mcp: `The connection to ${host} closed before the server answered. Request ${secretRequestId} may already be cancelled. Call cancel_secret_request again to check. If no request is found, this attempt may have cancelled it.`,
 });
 export const describeSecretAlreadyGone = (secretId: string): string =>
     `Secret ${secretId} is already gone. It may have been opened or expired.`;
@@ -74,11 +74,11 @@ export const describeClipboardFailure = (keptPath: string): string =>
     `Couldn't copy the secret to your clipboard. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`;
 export const describeFileSaveFailure = (path: string, keptPath: string): AudienceMessage => ({
     cli: `Couldn't save the secret to ${path}. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`,
-    mcp: `Couldn't save the secret to ${path}. It's been saved to ${keptPath} instead. Don't open that file. Tell the person where it is.`,
+    mcp: `Couldn't save the secret to ${path}. It's been saved to ${keptPath} instead. Don't open ${keptPath}. Tell the person to copy the secret from it and delete it.`,
 });
 export const describeIncompleteFileSaveFailure = (path: string, keptPath: string): AudienceMessage => ({
     cli: `Couldn't save the secret to ${path}, and the file may be incomplete. It's been saved to ${keptPath} instead. Copy the secret and delete ${keptPath}.`,
-    mcp: `Couldn't save the secret to ${path}, and the file may be incomplete. It's been saved to ${keptPath} instead. Don't open that file. Tell the person where it is.`,
+    mcp: `Couldn't save the secret to ${path}, and ${path} may be incomplete. It's been saved to ${keptPath} instead. Don't open ${keptPath}. Tell the person to copy the secret from it, delete it, and check ${path}.`,
 });
 
 export const LOST_SECRET_MESSAGE = "The secret was opened but couldn't be saved. Ask the sender for a new link.";
