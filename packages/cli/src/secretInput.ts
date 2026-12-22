@@ -115,8 +115,9 @@ const askForNewPassphrase = async ({ stdin, askHiddenQuestion }: Terminal): Prom
     if (passphrase !== confirmation) {
         throw new CommandError("The two passphrases don't match. Run the command again.");
     }
-    if (passphrase === '')
+    if (passphrase === '') {
         throw new CommandError('The passphrase is empty. Leave out --passphrase to share without one.');
+    }
 
     return passphrase;
 };

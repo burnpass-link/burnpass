@@ -6,7 +6,13 @@ import {
     UnreachableServerError,
     type BurnPassClient,
 } from './burnPassClient.ts';
-import { burnPassConfigFolder, createSavedLinks, savedLinksPath, type SavedLinks } from './savedLinks.ts';
+import {
+    burnPassConfigFolder,
+    createSavedLinks,
+    SavedLinksFileError,
+    savedLinksPath,
+    type SavedLinks,
+} from './savedLinks.ts';
 import type { Terminal } from './terminal.ts';
 import { createUnsavedTexts, type UnsavedTexts } from './unsavedTexts.ts';
 
@@ -39,13 +45,22 @@ export const createCli = (terminal: Terminal): Cli => {
 };
 
 export const describeFailure = (error: unknown): string => {
-    if (error instanceof CommandError || error instanceof ApiRequestError || error instanceof UnreachableServerError) {
+    if (isErrorWithOwnMessage(error)) {
         return error.message;
     }
 
     const unexpectedMessage = error instanceof Error ? error.message : String(error);
 
     return `Something went wrong: ${unexpectedMessage.replace(/\.$/, '')}. Try again.`;
+};
+
+const isErrorWithOwnMessage = (error: unknown): error is Error => {
+    return (
+        error instanceof CommandError ||
+        error instanceof ApiRequestError ||
+        error instanceof UnreachableServerError ||
+        error instanceof SavedLinksFileError
+    );
 };
 
 const readOrigin = (origin: string): string => {

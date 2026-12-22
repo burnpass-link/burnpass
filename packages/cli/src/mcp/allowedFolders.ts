@@ -45,12 +45,16 @@ export const createAllowedFolders = async (requestedFolders: string[]): Promise<
     };
 };
 
+const isTooBroadToAllow = async (realFolder: string): Promise<boolean> => {
+    return realFolder === parse(realFolder).root || realFolder === (await realpath(homedir()));
+};
+
 const resolveAllowedFolder = async (folder: string): Promise<string> => {
     const realFolder = await realpath(folder).catch(() => {
         throw new CommandError(`The folder ${folder} doesn't exist. Use --folder with a folder that does.`);
     });
 
-    if (realFolder === parse(realFolder).root || realFolder === (await realpath(homedir()))) {
+    if (await isTooBroadToAllow(realFolder)) {
         throw new CommandError(
             `${realFolder} is too broad: BurnPass could read every file under it, SSH keys included. Start the server with --folder set to a project folder.`,
         );

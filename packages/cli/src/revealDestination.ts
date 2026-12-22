@@ -1,4 +1,4 @@
-import { access, constants, readFile, stat, writeFile } from 'node:fs/promises';
+import { access, constants, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 
@@ -23,13 +23,21 @@ export class ExistingFileError extends CommandError {
 
 class UnquotableEnvValueError extends Error {}
 
+class EnvFileDamagedError extends Error {
+    constructor(readonly oldContentsPath: string) {
+        super('The .env file may be damaged.');
+    }
+}
+
 export type RevealDestination = { kind: 'clipboard' } | { kind: 'terminal' } | FileDestination;
 
 const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export const readFileDestination = (path: string, key: string | undefined): FileDestination => {
-    if (key === undefined) return { kind: 'file', path };
+    if (key === undefined) {
+        return { kind: 'file', path };
+    }
     if (!ENV_KEY_PATTERN.test(key)) {
         throw new CommandError(
             `${key} can't be used as a name in a .env file. Use letters, digits and _, and don't start with a digit.`,
@@ -39,13 +47,21 @@ export const readFileDestination = (path: string, key: string | undefined): File
     return { kind: 'envFile', path, key };
 };
 
+const isFileDestination = (destination: RevealDestination): destination is FileDestination => {
+    return destination.kind === 'file' || destination.kind === 'envFile';
+};
+
 export const ensureDestinationIsReady = async (destination: RevealDestination, terminal: Terminal): Promise<void> => {
-    if (destination.kind === 'clipboard' && !(await terminal.clipboard.isAvailable())) {
+    const isClipboardMissing = destination.kind === 'clipboard' && !(await terminal.clipboard.isAvailable());
+
+    if (isClipboardMissing) {
         throw new CommandError(
             "Can't reach a clipboard here. Add --save-to PATH to save the secret to a file, or --print to show it in the terminal.",
         );
     }
-    if (destination.kind === 'file' || destination.kind === 'envFile') await ensureFileDestinationIsReady(destination);
+    if (isFileDestination(destination)) {
+        await ensureFileDestinationIsReady(destination);
+    }
 };
 
 export const ensureFileDestinationIsReady = async (destination: FileDestination): Promise<void> => {
@@ -94,9 +110,8 @@ export const saveToFileDestination = async (
 ): Promise<void> => {
     await keepTextWhenSavingFails(
         revealed,
-        () => writeToFileDestination(revealed.text, destination),
-        (keptPath) =>
-            `Couldn't save the secret to ${destination.path}. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`,
+        () => writeToFileDestination(revealed.text, destination, unsavedTexts),
+        (keptPath, failure) => describeFileSaveFailure(destination.path, keptPath, failure),
         unsavedTexts,
     );
 };
@@ -110,13 +125,25 @@ export const describeSavedFile = (destination: FileDestination): string => {
     }
 };
 
-const writeToFileDestination = async (revealedText: string, destination: FileDestination): Promise<void> => {
+const writeToFileDestination = async (
+    revealedText: string,
+    destination: FileDestination,
+    unsavedTexts: UnsavedTexts,
+): Promise<void> => {
     switch (destination.kind) {
         case 'file':
             return saveToFile(destination.path, revealedText);
         case 'envFile':
-            return saveToEnvFile(destination.path, destination.key, revealedText);
+            return saveToEnvFile(destination.path, destination.key, revealedText, unsavedTexts);
     }
+};
+
+const describeFileSaveFailure = (path: string, keptPath: string, failure: unknown): string => {
+    if (failure instanceof EnvFileDamagedError) {
+        return `Couldn't save the secret to ${path}, and the file may be damaged. Its old contents were saved to ${failure.oldContentsPath} and the secret was saved to ${keptPath}.`;
+    }
+
+    return `Couldn't save the secret to ${path}. It's been saved to ${keptPath} instead. Copy the secret and delete the file.`;
 };
 
 const LOST_MESSAGE_BY_KIND: Record<RevealedText['kind'], string> = {
@@ -127,15 +154,15 @@ const LOST_MESSAGE_BY_KIND: Record<RevealedText['kind'], string> = {
 const keepTextWhenSavingFails = async (
     revealed: RevealedText,
     save: () => Promise<void>,
-    describeKept: (keptPath: string) => string,
+    describeKept: (keptPath: string, failure: unknown) => string,
     unsavedTexts: UnsavedTexts,
 ): Promise<void> => {
-    const wasSaved = await save().then(
-        () => true,
-        () => false,
+    const failure = await save().then(
+        () => null,
+        (error: unknown) => ({ error }),
     );
 
-    if (wasSaved) {
+    if (failure === null) {
         return;
     }
 
@@ -143,7 +170,7 @@ const keepTextWhenSavingFails = async (
         throw new CommandError(LOST_MESSAGE_BY_KIND[revealed.kind]);
     });
 
-    throw new CommandError(describeKept(keptPath));
+    throw new CommandError(describeKept(keptPath, failure.error));
 };
 
 const isFolder = (path: string): Promise<boolean> =>
@@ -190,10 +217,10 @@ const ensureEnvFileCanBeUpdated = async (path: string): Promise<void> => {
     });
 };
 
-const readEnvFileContents = (path: string): Promise<string> =>
+const readEnvFileContents = (path: string): Promise<string | null> =>
     readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
-            return '';
+            return null;
         }
 
         throw error;
@@ -205,8 +232,14 @@ const saveToFile = async (path: string, revealedText: string): Promise<void> => 
     });
 };
 
-const saveToEnvFile = async (path: string, key: string, revealedText: string): Promise<void> => {
-    const envFileContents = await readEnvFileContents(path);
+const saveToEnvFile = async (
+    path: string,
+    key: string,
+    revealedText: string,
+    unsavedTexts: UnsavedTexts,
+): Promise<void> => {
+    const existingContents = await readEnvFileContents(path);
+    const envFileContents = existingContents ?? '';
     const lines = envFileContents === '' ? [] : envFileContents.replace(/\n$/, '').split('\n');
     const assignment = formatEnvAssignment(key, revealedText);
     const keyAssignmentPattern = new RegExp(`^\\s*(export\\s+)?${escapeRegExp(key)}\\s*=`);
@@ -215,14 +248,41 @@ const saveToEnvFile = async (path: string, key: string, revealedText: string): P
         ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
         : [...lines, assignment];
 
-    await writeEnvFileContents(path, `${updatedLines.join('\n')}\n`, envFileContents);
+    const updatedContents = `${updatedLines.join('\n')}\n`;
+
+    if (existingContents === null) {
+        await writeFile(path, updatedContents, { mode: 0o600 }).catch(async (error: unknown) => {
+            await rm(path, { force: true }).catch(() => undefined);
+            throw error;
+        });
+        return;
+    }
+
+    await replaceEnvFileContents(path, updatedContents, existingContents, unsavedTexts);
 };
 
-const writeEnvFileContents = async (path: string, contents: string, previousContents: string): Promise<void> => {
-    await writeFile(path, contents, { mode: 0o600 }).catch(async (error: unknown) => {
-        await writeFile(path, previousContents).catch(() => undefined);
+const replaceEnvFileContents = async (
+    path: string,
+    updatedContents: string,
+    oldContents: string,
+    unsavedTexts: UnsavedTexts,
+): Promise<void> => {
+    const oldContentsPath = await unsavedTexts.keepOldEnvFile(oldContents);
+
+    await writeFile(path, updatedContents, { mode: 0o600 }).catch(async (error: unknown) => {
+        const wasPutBack = await writeFile(path, oldContents).then(
+            () => true,
+            () => false,
+        );
+
+        if (!wasPutBack) {
+            throw new EnvFileDamagedError(oldContentsPath);
+        }
+
+        await unsavedTexts.deleteKeptFile(oldContentsPath).catch(() => undefined);
         throw error;
     });
+    await unsavedTexts.deleteKeptFile(oldContentsPath).catch(() => undefined);
 };
 
 const formatEnvAssignment = (key: string, revealedText: string): string => {

@@ -39,6 +39,8 @@ export class UnreachableServerError extends Error {
     }
 }
 
+export class RevealAnswerLostError extends Error {}
+
 export class ApiRequestError extends Error {
     constructor(
         message: string,
@@ -67,12 +69,6 @@ interface FoundSecretResponseBody {
     expires_at: string;
 }
 
-interface EncryptedReplyResponseBody {
-    ciphertext: string;
-    iv: string;
-    public_key: string;
-}
-
 interface FailedResponseBody {
     message?: string;
     errors?: Record<string, string[]>;
@@ -97,7 +93,9 @@ export const createBurnPassClient = (origin: string) => {
             throw new UnreachableServerError(new URL(origin).host);
         });
 
-        if (!response.ok) throw new ApiRequestError(await describeFailedResponse(response), response.status);
+        if (!response.ok) {
+            throw new ApiRequestError(await describeFailedResponse(response), response.status);
+        }
 
         return response;
     };
@@ -138,7 +136,7 @@ export const createBurnPassClient = (origin: string) => {
             const response = await sendRequest('POST', `/secrets/${secretId}/reveal`, {
                 body: { passphrase_proof: passphraseProof, key_check: keyCheck },
             });
-            const { ciphertext, iv } = (await response.json()) as EncryptedText;
+            const { ciphertext, iv } = await readRevealAnswer(response, ['ciphertext', 'iv']);
 
             return { ciphertext, iv };
         },
@@ -174,11 +172,32 @@ export const createBurnPassClient = (origin: string) => {
                 body: {},
                 manageToken,
             });
-            const { ciphertext, iv, public_key } = (await response.json()) as EncryptedReplyResponseBody;
+            const { ciphertext, iv, public_key } = await readRevealAnswer(response, ['ciphertext', 'iv', 'public_key']);
 
             return { ciphertext, iv, publicKey: public_key };
         },
     };
+};
+
+const readRevealAnswer = async <Field extends string>(
+    response: Response,
+    fields: Field[],
+): Promise<Record<Field, string>> => {
+    const answer: unknown = await response.json().catch(() => null);
+
+    if (!hasTextFields(answer, fields)) {
+        throw new RevealAnswerLostError();
+    }
+
+    return answer;
+};
+
+const hasTextFields = <Field extends string>(answer: unknown, fields: Field[]): answer is Record<Field, string> => {
+    return (
+        typeof answer === 'object' &&
+        answer !== null &&
+        fields.every((field) => typeof (answer as Record<string, unknown>)[field] === 'string')
+    );
 };
 
 export type BurnPassClient = ReturnType<typeof createBurnPassClient>;

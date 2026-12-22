@@ -10,7 +10,7 @@ import {
     type ReplyLink,
 } from '@burnpass/crypto';
 
-import { ApiRequestError } from './burnPassClient.ts';
+import { ApiRequestError, RevealAnswerLostError } from './burnPassClient.ts';
 import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
 import { readPastedLink, refuseLink, type LinkCommand, type PastedLink } from './pastedLinks.ts';
@@ -23,7 +23,7 @@ import {
     type RevealDestination,
     type RevealedText,
 } from './revealDestination.ts';
-import type { SavedLinks } from './savedLinks.ts';
+import { forgetSavedLinkIfPossible, type SavedLinks } from './savedLinks.ts';
 
 export interface NewSecretRequest {
     label: string;
@@ -41,6 +41,7 @@ export const requestSecret = async (
     { label, requesterName, expiresIn }: NewSecretRequest,
     { origin, burnPass, savedLinks }: BurnPassConnection,
 ): Promise<SecretRequest> => {
+    await savedLinks.ensureCanBeUsed();
     const labelKey = createLabelKey();
     const labelEncryptionKey = await importLabelKey(labelKey);
     const { publicKey, privateKey } = await createRequestKeys();
@@ -51,7 +52,12 @@ export const requestSecret = async (
     });
     const replyLink = replyLinkUrl(origin, stored.id, { labelKey, privateKey, manageToken: stored.manageToken });
 
-    await savedLinks.secretRequests.save(stored.id, { origin, replyLink, expiresAt: stored.expiresAt });
+    await savedLinks.secretRequests
+        .save(stored.id, { origin, replyLink, expiresAt: stored.expiresAt })
+        .catch(async (error: unknown) => {
+            await burnPass.cancelSecretRequest(stored.id, stored.manageToken).catch(() => undefined);
+            throw error;
+        });
 
     return {
         requestLink: requestLinkUrl(origin, stored.id, { labelKey, publicKey }),
@@ -64,6 +70,8 @@ export const SECRET_REQUEST_CANCELLED_MESSAGE = 'Cancelled the request. Nobody c
 
 type ReplySource = Extract<PastedLink, { kind: 'replyLink' | 'id' }>;
 
+const REPLY_LOST_IN_TRANSIT_MESSAGE =
+    'The connection dropped and the reply was lost. Create a new request and ask them to reply again.';
 const NO_REQUEST_TO_OPEN_MESSAGE =
     "This computer didn't make a request with that ID. Run this on the computer that ran burnpass request, or use the link you were sent.";
 const NO_REQUEST_TO_CANCEL_MESSAGE =
@@ -112,7 +120,7 @@ export const cancelSecretRequest = async (
             ? new CommandError("There's nothing to cancel. That request is already gone, or the link is wrong.")
             : error;
     });
-    await savedLinks.secretRequests.forget(secretRequestId);
+    await forgetSavedLinkIfPossible(() => savedLinks.secretRequests.forget(secretRequestId));
 };
 
 const readReplySource = (replyLinkOrRequestId: string, origin: string, command: LinkCommand): ReplySource => {
@@ -132,10 +140,17 @@ const revealReplyAndSave = async (
     { burnPass, savedLinks }: BurnPassConnection,
     save: (reply: RevealedText) => Promise<void>,
 ): Promise<void> => {
-    const forgetRequest = () => savedLinks.secretRequests.forget(secretRequestId).catch(() => undefined);
-    const encryptedReply = await burnPass.revealReply(secretRequestId, keys.manageToken).catch((error: unknown) => {
-        throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
-    });
+    const forgetRequest = () => forgetSavedLinkIfPossible(() => savedLinks.secretRequests.forget(secretRequestId));
+    const encryptedReply = await burnPass
+        .revealReply(secretRequestId, keys.manageToken)
+        .catch(async (error: unknown) => {
+            if (error instanceof RevealAnswerLostError) {
+                await forgetRequest();
+                throw new CommandError(REPLY_LOST_IN_TRANSIT_MESSAGE);
+            }
+
+            throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
+        });
     const reply = await decryptReply(encryptedReply, keys.privateKey).catch(async () => {
         await forgetRequest();
         throw new CommandError(
