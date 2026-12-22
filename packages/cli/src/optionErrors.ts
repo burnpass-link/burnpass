@@ -1,8 +1,3 @@
-import { ApiRequestError } from './burnPassClient.ts';
-import { CommandError } from './commandError.ts';
-import { SavedLinksFileError } from './savedLinks.ts';
-import { describeUnexpectedError } from './serverMessages.ts';
-
 export const HELP_HINT = 'Run burnpass help to see the options.';
 
 export const describeUnknownCommand = (name: string): string =>
@@ -21,22 +16,7 @@ export const SHARE_PASSPHRASE_TAKES_NO_ARGUMENTS_MESSAGE =
     'share takes no arguments. --passphrase asks for the passphrase; use --passphrase-env NAME to read it from an environment variable.';
 export const MCP_TAKES_NO_ARGUMENTS_MESSAGE = 'mcp takes no arguments. Use --folder PATH to allow a folder.';
 
-export const describeFailure = (error: unknown): string => {
-    if (isArgumentError(error)) {
-        return describeArgumentError(error);
-    }
-    if (isErrorWithOwnMessage(error)) {
-        return error.message;
-    }
-
-    return describeUnexpectedError(error instanceof Error ? error.message : String(error));
-};
-
-const isErrorWithOwnMessage = (error: unknown): error is Error => {
-    return error instanceof CommandError || error instanceof ApiRequestError || error instanceof SavedLinksFileError;
-};
-
-const describeArgumentError = (error: ArgumentError): string => {
+export const describeArgumentError = (error: ArgumentError): string => {
     const optionName = /'(--?[\w-]+)/.exec(error.message)?.[1];
 
     if (!optionName) {
@@ -58,8 +38,8 @@ const isOptionGivenAValueItDoesNotTake = (error: ArgumentError): boolean => {
     return error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && error.message.includes('does not take an argument');
 };
 
-type ArgumentError = Error & { code: string };
+export type ArgumentError = Error & { code: string };
 
-const isArgumentError = (error: unknown): error is ArgumentError => {
+export const isArgumentError = (error: unknown): error is ArgumentError => {
     return error instanceof Error && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS');
 };

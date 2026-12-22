@@ -5,7 +5,7 @@ import * as z from 'zod/v4';
 import packageJson from '../../package.json' with { type: 'json' };
 import { CommandError } from '../commandError.ts';
 import { createBurnPassConnection, type BurnPassConnection } from '../cli.ts';
-import { describeFailure } from '../optionErrors.ts';
+import { describeFailure } from '../failures.ts';
 import { EXPIRY_OPTIONS } from '../expiry.ts';
 import {
     describeSecretRequestedForMcp,
