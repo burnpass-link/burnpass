@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { CHANGED_LINK_MESSAGE } from '../src/secrets.ts';
+import { CHANGED_LINK_MESSAGE } from '../src/outcomeMessages.ts';
 
 export interface StoredFakeSecret {
     ciphertext: string;

@@ -2,6 +2,22 @@ import { describeFailure } from './cli.ts';
 
 export const HELP_HINT = 'Run burnpass help to see the options.';
 
+export const describeUnknownCommand = (name: string): string =>
+    `Unknown command: ${name}. Run burnpass help to see the commands.`;
+export const describeUnknownOption = (name: string): string => `Unknown option: ${name}. ${HELP_HINT}`;
+export const describeMissingOptionValue = (name: string): string => `--${name} needs a value.`;
+export const describeEmptyOption = (name: string): string => `--${name} is empty.`;
+export const describeOptionTakingNoValue = (name: string): string => `${name} doesn't take a value.`;
+export const describeDashedOptionValue = (name: string, typed: string): string =>
+    `--${name} can't take ${typed} as a separate value. Use --${name}=${typed}.`;
+export const describeOptionsTogether = (first: string, second: string): string =>
+    `${first} and ${second} can't be used together.`;
+export const describeOptionNeeding = (option: string, needed: string): string => `${option} only works with ${needed}.`;
+export const SHARE_TAKES_NO_ARGUMENTS_MESSAGE = 'share takes no arguments. Pipe the secret in, or use --env or --file.';
+export const SHARE_PASSPHRASE_TAKES_NO_ARGUMENTS_MESSAGE =
+    'share takes no arguments. --passphrase asks for the passphrase; use --passphrase-env NAME to read it from an environment variable.';
+export const MCP_TAKES_NO_ARGUMENTS_MESSAGE = 'mcp takes no arguments. Use --folder PATH to allow a folder.';
+
 export const describeError = (error: unknown): string => {
     return isArgumentError(error) ? describeArgumentError(error) : describeFailure(error);
 };
@@ -13,10 +29,10 @@ const describeArgumentError = (error: ArgumentError): string => {
         return `${error.message}\n${HELP_HINT}`;
     }
     if (isUnknownOption(error)) {
-        return `There's no option ${optionName}. ${HELP_HINT}`;
+        return describeUnknownOption(optionName);
     }
     if (isOptionGivenAValueItDoesNotTake(error)) {
-        return `${optionName} doesn't take a value. ${HELP_HINT}`;
+        return describeOptionTakingNoValue(optionName);
     }
 
     return `${error.message}\n${HELP_HINT}`;

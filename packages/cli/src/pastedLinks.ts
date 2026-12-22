@@ -1,11 +1,14 @@
 import { readReplyLink, readRequestLink, readShareLink, type ReplyLink, type ShareLink } from '@burnpass/crypto';
 
-import { CommandError } from './cli.ts';
+import { CommandError, refuseWith } from './commandError.ts';
 import {
-    NOT_A_LINK_MESSAGE_BY_COMMAND,
-    NOTHING_GIVEN_MESSAGE_BY_COMMAND,
-    refuseWith,
-    WRONG_LINK_MESSAGE_BY_COMMAND,
+    describeNotAValidLinkOrId,
+    describeNothingGiven,
+    describeRequestLink,
+    describeWrongLink,
+    INCOMPLETE_LINK_MESSAGE,
+    LINK_FROM_OTHER_SITE_MESSAGE,
+    type LinkCommand,
 } from './inputMessages.ts';
 
 export type PastedLink =
@@ -19,16 +22,9 @@ export type PastedLink =
     | { kind: 'nothing' }
     | { kind: 'notALink' };
 
-export type LinkCommand = 'reveal' | 'destroy' | 'cancel';
-
 const ID_PATTERN = /^(?=.*[A-Za-z0-9])[A-Za-z0-9_-]+$/;
 const WEB_ADDRESS_PATTERN = /^https?:\/\//i;
 const REPLY_LINK_PATH_PATTERN = /^\/r\/[A-Za-z0-9_-]+\/reply$/;
-
-const INCOMPLETE_LINK_MESSAGE =
-    'This link looks changed or incomplete. Copy the whole link again from where you saved it.';
-const REQUEST_LINK_MESSAGE =
-    'That link is a request: someone is asking you for a secret. Open it in your browser to reply.';
 
 export const readPastedLink = (pastedText: string, origin: string): PastedLink => {
     const text = pastedText.trim();
@@ -49,21 +45,19 @@ export const readPastedLink = (pastedText: string, origin: string): PastedLink =
 export const refuseLink = (pasted: PastedLink, origin: string, command: LinkCommand): CommandError => {
     switch (pasted.kind) {
         case 'linkFromOtherSite':
-            return new CommandError(`Invalid link. BurnPass links start with ${origin}/`);
+            return new CommandError(LINK_FROM_OTHER_SITE_MESSAGE(origin));
         case 'nothing':
-            return refuseWith(NOTHING_GIVEN_MESSAGE_BY_COMMAND[command]);
+            return refuseWith(describeNothingGiven(command));
         case 'notALink':
-            return refuseWith(NOT_A_LINK_MESSAGE_BY_COMMAND[command]);
+            return refuseWith(describeNotAValidLinkOrId(command));
         case 'incompleteReplyLink':
             return command === 'destroy'
-                ? refuseWith(WRONG_LINK_MESSAGE_BY_COMMAND.destroy)
+                ? refuseWith(describeWrongLink(command))
                 : new CommandError(INCOMPLETE_LINK_MESSAGE);
         case 'requestLink':
-            return command === 'reveal'
-                ? new CommandError(REQUEST_LINK_MESSAGE)
-                : refuseWith(WRONG_LINK_MESSAGE_BY_COMMAND[command]);
+            return refuseWith(describeRequestLink(command));
         default:
-            return refuseWith(WRONG_LINK_MESSAGE_BY_COMMAND[command]);
+            return refuseWith(describeWrongLink(command));
     }
 };
 

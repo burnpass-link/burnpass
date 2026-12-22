@@ -1,7 +1,15 @@
 import type { EncryptedReply, EncryptedText, SecretKey } from '@burnpass/crypto';
 
 import packageJson from '../package.json' with { type: 'json' };
+import { CommandError } from './commandError.ts';
 import type { ExpiryOption } from './expiry.ts';
+import {
+    describeServerProblem,
+    describeUnexpectedStatus,
+    describeUnreachableServer,
+    INCOMPLETE_RESPONSE_MESSAGE,
+    TOO_MANY_REQUESTS_MESSAGE,
+} from './serverMessages.ts';
 
 export interface StoredSecret {
     id: string;
@@ -33,9 +41,11 @@ export interface NewSecretRequest {
     expiresIn: ExpiryOption;
 }
 
-export class UnreachableServerError extends Error {
+export class UnreachableServerError extends CommandError {
     constructor(host: string) {
-        super(`Couldn't reach ${host}. Check your internet connection and try again.`);
+        const { cli, mcp } = describeUnreachableServer(host);
+
+        super(cli, mcp);
     }
 }
 
@@ -94,8 +104,6 @@ interface StoredResponseBody {
     expires_at: string;
 }
 
-const SERVER_PROBLEM_MESSAGE = 'BurnPass had a problem on its side. Try again in a minute.';
-
 const isStoredResponseBody = (body: unknown): body is StoredResponseBody => {
     return (
         typeof body === 'object' &&
@@ -149,7 +157,7 @@ export const createBurnPassClient = (origin: string) => {
         const body: unknown = await response.json().catch(() => null);
 
         if (!isStoredResponseBody(body)) {
-            throw new ApiRequestError(SERVER_PROBLEM_MESSAGE, 502);
+            throw new ApiRequestError(INCOMPLETE_RESPONSE_MESSAGE, 502);
         }
 
         return { id: body.id, manageToken: body.manage_token, expiresAt: body.expires_at };
@@ -255,14 +263,14 @@ export type BurnPassClient = ReturnType<typeof createBurnPassClient>;
 
 const describeFailedResponse = async (response: Response): Promise<string> => {
     if (response.status === 429) {
-        return 'Too many tries in a row. Wait a minute and try again.';
+        return TOO_MANY_REQUESTS_MESSAGE;
     }
     if (response.status >= 500) {
-        return SERVER_PROBLEM_MESSAGE;
+        return describeServerProblem(response.status);
     }
 
     const body = (await response.json().catch(() => ({}))) as FailedResponseBody;
     const firstFieldError = Object.values(body.errors ?? {})[0]?.[0];
 
-    return firstFieldError ?? body.message ?? `BurnPass answered with HTTP ${response.status}.`;
+    return firstFieldError ?? body.message ?? describeUnexpectedStatus(response.status);
 };

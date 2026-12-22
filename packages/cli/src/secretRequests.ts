@@ -11,10 +11,17 @@ import {
 } from '@burnpass/crypto';
 
 import { ApiRequestError, ConnectionClosedBeforeAnswerError, RevealAnswerLostError } from './burnPassClient.ts';
-import { CommandError, type BurnPassConnection, type Cli } from './cli.ts';
+import { CommandError, refuseWith } from './commandError.ts';
+import { type BurnPassConnection, type Cli } from './cli.ts';
 import type { ExpiryOption } from './expiry.ts';
-import { BLANK_LABEL_MESSAGE, NO_REQUEST_WITH_THAT_ID_MESSAGE, refuseWith } from './inputMessages.ts';
-import { readPastedLink, refuseLink, type LinkCommand, type PastedLink } from './pastedLinks.ts';
+import { BLANK_LABEL_MESSAGE, describeNoRequestFound, type LinkCommand } from './inputMessages.ts';
+import {
+    describeReplyConnectionClosed,
+    NO_REPLY_YET_MESSAGE,
+    REPLY_CUT_OFF_MESSAGE,
+    REPLY_UNREADABLE_MESSAGE,
+} from './outcomeMessages.ts';
+import { readPastedLink, refuseLink, type PastedLink } from './pastedLinks.ts';
 import {
     ensureDestinationIsReady,
     ensureFileDestinationIsReady,
@@ -71,14 +78,7 @@ export const requestSecret = async (
     };
 };
 
-export const SECRET_REQUEST_CANCELLED_MESSAGE = 'Cancelled the request. Nobody can reply to the link now.';
-
 type ReplySource = Extract<PastedLink, { kind: 'replyLink' | 'id' }>;
-
-const REPLY_CUT_OFF_MESSAGE =
-    "The server's response was cut off before the full reply arrived. The reply has already been deleted from the server, so create a new request.";
-const describeReplyConnectionClosed = (host: string): string =>
-    `The connection to ${host} closed before it answered, so the reply may already be deleted. Try again. If it's no longer available, create a new request.`;
 
 export const revealReply = async (
     replySource: ReplySource,
@@ -118,7 +118,7 @@ export const cancelSecretRequest = async (
 
     await burnPass.cancelSecretRequest(secretRequestId, keys.manageToken).catch((error: unknown) => {
         throw error instanceof ApiRequestError && error.isGone
-            ? new CommandError("There's nothing to cancel. That request is already gone, or the link is wrong.")
+            ? new CommandError(describeNoRequestFound(secretRequestId))
             : error;
     });
     await forgetSavedLinkIfPossible(() => savedLinks.secretRequests.forget(secretRequestId));
@@ -147,19 +147,19 @@ const revealReplyAndSave = async (
         .catch(async (error: unknown) => {
             if (error instanceof RevealAnswerLostError) {
                 await forgetRequest();
-                throw new CommandError(REPLY_CUT_OFF_MESSAGE);
+                throw refuseWith(REPLY_CUT_OFF_MESSAGE);
             }
             if (error instanceof ConnectionClosedBeforeAnswerError) {
-                throw new CommandError(describeReplyConnectionClosed(error.host));
+                throw refuseWith(describeReplyConnectionClosed(error.host));
             }
 
-            throw error instanceof ApiRequestError ? new CommandError(describeRevealFailure(error)) : error;
+            throw error instanceof ApiRequestError
+                ? new CommandError(describeRevealFailure(error, secretRequestId))
+                : error;
         });
     const reply = await decryptReply(encryptedReply, keys.privateKey).catch(async () => {
         await forgetRequest();
-        throw new CommandError(
-            "This link appears to have been changed. The reply couldn't be opened and has been deleted. Create a new request and ask them to reply again.",
-        );
+        throw refuseWith(REPLY_UNREADABLE_MESSAGE);
     });
 
     await save({ kind: 'reply', text: reply }).finally(forgetRequest);
@@ -173,18 +173,18 @@ const findReplyLink = async (replySource: ReplySource, savedLinks: SavedLinks): 
     const savedReplyLink = (await savedLinks.secretRequests.find(replySource.id))?.replyLink;
     const replyLink = savedReplyLink ? readReplyLink(savedReplyLink) : null;
     if (!replyLink) {
-        throw new CommandError(NO_REQUEST_WITH_THAT_ID_MESSAGE);
+        throw new CommandError(describeNoRequestFound(replySource.id));
     }
 
     return replyLink;
 };
 
-const describeRevealFailure = (error: ApiRequestError): string => {
+const describeRevealFailure = (error: ApiRequestError, secretRequestId: string): string => {
     if (error.isAwaitingReply) {
-        return 'No reply yet. Try again later.';
+        return NO_REPLY_YET_MESSAGE;
     }
     if (error.isGone) {
-        return 'This request is no longer available. It may have expired, been opened, cancelled, or the link may be wrong. Create a new request.';
+        return describeNoRequestFound(secretRequestId);
     }
 
     return error.message;

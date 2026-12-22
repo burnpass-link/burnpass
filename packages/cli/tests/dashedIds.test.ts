@@ -62,7 +62,7 @@ test.each([
     const refused = await runBurnPassInTest([command, ...commandArguments], { env: fixture.env });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toContain("There's no option --pirnt.");
+    expect(refused.notices).toContain('Unknown option: --pirnt.');
     expect(fixture.burnPass.requests).toEqual([]);
 });
 
@@ -85,7 +85,7 @@ test.each(['--pirnt'])('a lone %s is a mistyped option, not an id', async (word)
         const refused = await runBurnPassInTest([command, word], { env: fixture.env });
 
         expect(refused.exitCode).toBe(1);
-        expect(refused.notices).toContain(`There's no option ${word}.`);
+        expect(refused.notices).toContain(`Unknown option: ${word}.`);
     }
     expect(fixture.burnPass.requests).toEqual([]);
 });
@@ -94,14 +94,14 @@ test("a dashed id that is the value of an option is that option's value, not the
     const refused = await runBurnPassInTest(['reveal', '--save-to', DASHED_IDS[0], 'abc123'], { env: fixture.env });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toContain("--save-to can't take a value that starts with a dash.");
+    expect(refused.notices).toContain("--save-to can't take -Xk29abQ_9tLm3vW8ZcP4n as a separate value.");
 });
 
 test('two dashed ids are refused as too many', async () => {
     const refused = await runBurnPassInTest(['destroy', ...DASHED_IDS], { env: fixture.env });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toContain('takes one link or ID at a time');
+    expect(refused.notices).toContain('destroy takes one link or ID.');
 });
 
 test('destroy still accepts a dashed id after the usual --', async () => {

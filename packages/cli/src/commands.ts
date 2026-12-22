@@ -1,12 +1,11 @@
 import { parseArgs } from 'node:util';
 
 import packageJson from '../package.json' with { type: 'json' };
-import { CommandError, createCli } from './cli.ts';
+import { CommandError } from './commandError.ts';
+import { createCli } from './cli.ts';
 import { CLIPBOARD_CLEAR_DELAY_SECONDS } from './clipboard.ts';
 import {
-    PASSPHRASE_TAKES_NOTHING_MESSAGE,
     REVEAL_OPTIONS,
-    SHARE_TAKES_NOTHING_MESSAGE,
     parseOptions,
     readDashedIdsAfterTheOptions,
     readPassphraseSource,
@@ -16,11 +15,26 @@ import {
     readSecretSource,
     readSingleArgument,
 } from './commandOptions.ts';
-import { describeExpiry, readExpiry } from './expiry.ts';
-import { describeError } from './optionErrors.ts';
+import { readExpiry } from './expiry.ts';
+import { PASSPHRASE_ENV_NEEDS_SHARE_LINK_MESSAGE } from './inputMessages.ts';
+import {
+    describeHowToDestroy,
+    describeHowToOpenReply,
+    describeSecretRequested,
+    describeSecretShared,
+    SECRET_DESTROYED_MESSAGE,
+    SECRET_REQUEST_CANCELLED_MESSAGE,
+} from './outcomeMessages.ts';
+import {
+    describeError,
+    describeUnknownCommand,
+    MCP_TAKES_NO_ARGUMENTS_MESSAGE,
+    SHARE_PASSPHRASE_TAKES_NO_ARGUMENTS_MESSAGE,
+    SHARE_TAKES_NO_ARGUMENTS_MESSAGE,
+} from './optionErrors.ts';
 import { readPastedLink, refuseLink } from './pastedLinks.ts';
-import { cancelSecretRequest, requestSecret, revealReply, SECRET_REQUEST_CANCELLED_MESSAGE } from './secretRequests.ts';
-import { destroySecret, revealSecret, SECRET_DESTROYED_MESSAGE, shareSecret } from './secrets.ts';
+import { cancelSecretRequest, requestSecret, revealReply } from './secretRequests.ts';
+import { destroySecret, revealSecret, shareSecret } from './secrets.ts';
 import { readPassphrase, readSecret } from './secretInput.ts';
 import type { Terminal } from './terminal.ts';
 
@@ -35,7 +49,7 @@ Send a secret
   burnpass share [--env NAME | --file PATH [--key NAME]] [--expires 1h|1d|3d|7d] [--passphrase | --passphrase-env NAME]
       Prints a link to send. It opens once.
   burnpass destroy <link or ID>
-      Deletes a secret you sent, before anyone opens it. Run it on the computer that sent it.
+      Deletes a secret you sent, before anyone opens it. Run it where you ran burnpass share.
 
 Open a secret someone sent you
   burnpass reveal <link> [--save-to PATH [--as NAME] | --print] [--passphrase-env NAME]
@@ -44,7 +58,7 @@ Ask someone for a secret
   burnpass request "<what you need>" [--name "Your name"] [--expires 1h|1d|3d|7d]
       Prints a link to send them, and an ID.
   burnpass reveal <ID or reply link> [--save-to PATH [--as NAME] | --print]
-      Opens their answer. Run it on the computer that made the request.
+      Opens their answer. Run it where you ran burnpass request.
   burnpass cancel <ID or reply link>
       Cancels the request, so the link you sent stops working.
 
@@ -85,7 +99,9 @@ const runShare: Command = async (args, terminal) => {
     });
 
     if (positionals.length > 0) {
-        throw new CommandError(options.passphrase ? PASSPHRASE_TAKES_NOTHING_MESSAGE : SHARE_TAKES_NOTHING_MESSAGE);
+        throw new CommandError(
+            options.passphrase ? SHARE_PASSPHRASE_TAKES_NO_ARGUMENTS_MESSAGE : SHARE_TAKES_NO_ARGUMENTS_MESSAGE,
+        );
     }
 
     const secretSource = readSecretSource(options);
@@ -102,10 +118,8 @@ const runShare: Command = async (args, terminal) => {
     );
 
     terminal.writeOutput(shared.shareLink);
-    terminal.writeNotice(
-        `Send this link to the person who needs the secret. It opens once, and it expires ${describeExpiry(shared.expiresIn)}.`,
-    );
-    terminal.writeNotice(`To destroy the secret before then, run: burnpass destroy ${shared.secretId}`);
+    terminal.writeNotice(describeSecretShared(shared.expiresIn));
+    terminal.writeNotice(describeHowToDestroy(shared.secretId));
 };
 
 const runDestroy: Command = async (args, terminal) => {
@@ -129,12 +143,8 @@ const runRequest: Command = async (args, terminal) => {
     );
 
     terminal.writeOutput(requested.requestLink);
-    terminal.writeNotice(
-        `Send this link to the person you're asking for the secret. It expires ${describeExpiry(requested.expiresIn)}.`,
-    );
-    terminal.writeNotice(
-        `When they've replied, run this on this computer to open it: burnpass reveal ${requested.secretRequestId}`,
-    );
+    terminal.writeNotice(describeSecretRequested(requested.expiresIn));
+    terminal.writeNotice(describeHowToOpenReply(requested.secretRequestId));
 };
 
 const runReveal: Command = async (args, terminal) => {
@@ -151,7 +161,7 @@ const runReveal: Command = async (args, terminal) => {
         case 'replyLink':
         case 'id':
             if (passphraseEnv) {
-                throw new CommandError('--passphrase-env only works with a share link. A reply has no passphrase.');
+                throw new CommandError(PASSPHRASE_ENV_NEEDS_SHARE_LINK_MESSAGE);
             }
 
             return revealReply(pasted, destination, cli);
@@ -171,7 +181,7 @@ const runMcp: Command = async (args, terminal) => {
     const { values: options, positionals } = parseOptions(args, { folder: { type: 'string', multiple: true } });
 
     if (positionals.length > 0) {
-        throw new CommandError("mcp doesn't take anything after it. Use --folder PATH to allow a folder.");
+        throw new CommandError(MCP_TAKES_NO_ARGUMENTS_MESSAGE);
     }
 
     const { serveBurnPassMcp } = await import('./mcp/server.ts');
@@ -205,7 +215,7 @@ const runCommand = async (commandName: string, commandArgs: string[], terminal: 
 
     const command = COMMAND_BY_NAME.get(commandName);
     if (!command) {
-        throw new CommandError(`There's no "${commandName}" command. Run burnpass help to see them.`);
+        throw new CommandError(describeUnknownCommand(commandName));
     }
     if (isAskingForHelp(commandArgs)) {
         return terminal.writeOutput(USAGE);

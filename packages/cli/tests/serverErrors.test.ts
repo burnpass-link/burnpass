@@ -28,9 +28,10 @@ const shareAgainst = async (origin: string) =>
     runBurnPassInTest(['share'], { env: { ...fixture.env, BURNPASS_ORIGIN: origin }, stdin: 'staging-db-password' });
 
 test.each([
-    [429, { message: 'Too Many Attempts.' }, 'Too many tries'],
-    [500, { message: 'Server Error' }, 'problem on its side'],
-    [502, null, 'problem on its side'],
+    [429, { message: 'Too Many Attempts.' }, 'Too many requests'],
+    [500, { message: 'Server Error' }, 'The server returned HTTP 500'],
+    [502, null, 'The server returned HTTP 502'],
+    [418, null, 'The server returned HTTP 418'],
 ])('a %i answer is shown in BurnPass words, whatever the server says', async (status, body, expectedNotice) => {
     const origin = await startServerAnswering(status, body);
 
@@ -70,7 +71,7 @@ test('an error nothing else covers is shown with its own words', async () => {
     vi.unstubAllGlobals();
 
     expect(failed.exitCode).toBe(1);
-    expect(failed.notices).toBe('Something went wrong: The network layer broke. Try again.');
+    expect(failed.notices).toBe('Unexpected error: The network layer broke');
 });
 
 test.each([
@@ -90,7 +91,7 @@ test.each([
     for (const failed of [shared, requested]) {
         expect(failed.exitCode).toBe(1);
         expect(failed.output).toBe('');
-        expect(failed.notices).toBe('BurnPass had a problem on its side. Try again in a minute.');
+        expect(failed.notices).toBe("The server's response was incomplete. Try again in a minute.");
     }
     expect(
         await readFile(join(fixture.workDirectory, 'config', 'burnpass', 'links.json'), 'utf8').catch(() => ''),

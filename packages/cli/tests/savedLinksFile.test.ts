@@ -171,7 +171,7 @@ test('cancel reports success once the server deleted the request, even if the sa
     const cancelled = await runBurnPassInTest(['cancel', secretRequestId], { env: fixture.env });
 
     expect(cancelled.exitCode).toBe(0);
-    expect(cancelled.notices).toBe('Cancelled the request. Nobody can reply to the link now.');
+    expect(cancelled.notices).toBe('Your request is cancelled and the link no longer works.');
     expect(fixture.burnPass.secretRequests.size).toBe(0);
 });
 
@@ -323,7 +323,7 @@ test('a reply whose connection closes before any answer says it may already be d
 
     expect(revealed.exitCode).toBe(1);
     expect(revealed.notices).toBe(
-        `The connection to ${new URL(fixture.burnPass.origin).host} closed before it answered, so the reply may already be deleted. Try again. If it's no longer available, create a new request.`,
+        `The connection to ${new URL(fixture.burnPass.origin).host} closed before the reply arrived, so it may already be deleted. Try again. If it's gone, create a new request and ask them to reply again.`,
     );
     expect(Object.keys((await readSavedLinksFile()).secretRequests)).toEqual([secretRequestId]);
 });
@@ -335,7 +335,7 @@ test('a secret whose connection closes before any answer says it may already be 
     const revealed = await runBurnPassInTest(['reveal', shareLink, '--print'], { env: fixture.env });
 
     expect(revealed.notices).toBe(
-        `The connection to ${new URL(fixture.burnPass.origin).host} closed before it answered, so the secret may already be deleted. Try again. If it's no longer available, ask the sender for a new link.`,
+        `The connection to ${new URL(fixture.burnPass.origin).host} closed before the secret arrived, so it may already be deleted. Try again. If it's gone, ask the sender for a new link.`,
     );
     expect(Object.keys((await readSavedLinksFile()).secrets)).toHaveLength(1);
 });

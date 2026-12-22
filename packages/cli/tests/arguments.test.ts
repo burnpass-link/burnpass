@@ -9,15 +9,15 @@ test.each(['reveal', 'destroy', 'cancel', 'request'])('%s with nothing after it 
     const refused = await runBurnPassInTest([command], { env: fixture.env });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).not.toContain('at a time');
+    expect(refused.notices).not.toContain('takes one link or ID');
     expect(refused.notices).not.toContain('in quotes');
 });
 
-test.each(['reveal', 'destroy', 'cancel'])('%s with two links is told it takes one at a time', async (command) => {
+test.each(['reveal', 'destroy', 'cancel'])('%s with two links is told it takes one', async (command) => {
     const refused = await runBurnPassInTest([command, 'abc123', 'def456'], { env: fixture.env });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toContain(`burnpass ${command} takes one link or ID at a time.`);
+    expect(refused.notices).toContain(`${command} takes one link or ID.`);
 });
 
 test('request with an unquoted label is told to use quotes, and with no label is told what to say', async () => {
@@ -30,30 +30,24 @@ test('request with an unquoted label is told to use quotes, and with no label is
 });
 
 test.each([
-    [['share', '--nonsense'], "There's no option --nonsense."],
-    [['share', '--env'], '--env needs a value after it.'],
-    [['share', 'extra'], "share doesn't take anything after it."],
-    [['mcp', 'extra'], "mcp doesn't take anything after it."],
-    [['share', '--env', '--file', '.env'], '--env needs a value after it.'],
-    [['reveal', 'abc123', '--save-to', '--print'], '--save-to needs a value after it.'],
-    [['reveal', 'abc123', '--save-to'], '--save-to needs a value after it.'],
-    [['reveal', 'abc123', '--as'], '--as needs a value after it.'],
-    [['reveal', 'abc123', '--passphrase-env'], '--passphrase-env needs a value after it.'],
-    [['reveal', 'abc123', '--save-to', '--'], '--save-to needs a value after it.'],
-    [['reveal', '-Xk29abQ_9tLm3vW8ZcP4n', '--save-to'], '--save-to needs a value after it.'],
-    [['reveal', '-Xk29abQ_9tLm3vW8ZcP4n', '--as'], '--as needs a value after it.'],
-    [['reveal', 'abc123', '--as', '-X'], "--as can't take a value that starts with a dash. Write --as=-X instead."],
-    [
-        ['reveal', 'abc123', '--save-to', '-x'],
-        "--save-to can't take a value that starts with a dash. Write --save-to=-x instead.",
-    ],
-    [
-        ['request', 'Stripe API key', '--name', '-Bob'],
-        "--name can't take a value that starts with a dash. Write --name=-Bob instead.",
-    ],
+    [['share', '--nonsense'], 'Unknown option: --nonsense.'],
+    [['share', '--env'], '--env needs a value.'],
+    [['share', 'extra'], 'share takes no arguments.'],
+    [['mcp', 'extra'], 'mcp takes no arguments.'],
+    [['share', '--env', '--file', '.env'], '--env needs a value.'],
+    [['reveal', 'abc123', '--save-to', '--print'], '--save-to needs a value.'],
+    [['reveal', 'abc123', '--save-to'], '--save-to needs a value.'],
+    [['reveal', 'abc123', '--as'], '--as needs a value.'],
+    [['reveal', 'abc123', '--passphrase-env'], '--passphrase-env needs a value.'],
+    [['reveal', 'abc123', '--save-to', '--'], '--save-to needs a value.'],
+    [['reveal', '-Xk29abQ_9tLm3vW8ZcP4n', '--save-to'], '--save-to needs a value.'],
+    [['reveal', '-Xk29abQ_9tLm3vW8ZcP4n', '--as'], '--as needs a value.'],
+    [['reveal', 'abc123', '--as', '-X'], "--as can't take -X as a separate value. Use --as=-X."],
+    [['reveal', 'abc123', '--save-to', '-x'], "--save-to can't take -x as a separate value. Use --save-to=-x."],
+    [['request', 'Stripe API key', '--name', '-Bob'], "--name can't take -Bob as a separate value. Use --name=-Bob."],
     [
         ['share', '--passphrase', 'correct horse'],
-        "share doesn't take anything after it. --passphrase asks for the passphrase when you run it. Use --passphrase-env NAME to read it from an environment variable.",
+        'share takes no arguments. --passphrase asks for the passphrase; use --passphrase-env NAME to read it from an environment variable.',
     ],
     [['reveal', '--print=yes', 'abc123'], "--print doesn't take a value."],
 ])('%j explains what is wrong with the arguments', async (args, expectedNotice) => {
@@ -80,7 +74,7 @@ test.each([
     const refused = await runBurnPassInTest(args, { env: fixture.env, stdin: 'staging-db-password' });
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.notices).toBe(`${optionName} is empty. It needs a value. Run burnpass help to see the options.`);
+    expect(refused.notices).toBe(`${optionName} is empty.`);
     expect(fixture.burnPass.requests).toEqual([]);
 });
 
@@ -100,5 +94,5 @@ test('a passphrase typed after share --passphrase is never repeated', async () =
 test('an option-looking word after -- is the link or id, not an option that needs a value', async () => {
     const refused = await runBurnPassInTest(['reveal', '--', '--save-to'], { env: fixture.env });
 
-    expect(refused.notices).toContain('No request with that ID is saved on this computer.');
+    expect(refused.notices).toContain('No request found for --save-to.');
 });
