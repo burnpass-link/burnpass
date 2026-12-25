@@ -62,6 +62,25 @@ describe('a saved secret is read back by a shell as it is, and nothing in it run
     });
 });
 
+test.each(['=ls', 'a:=zz', 'c2VjcmV0=='])(
+    'a secret with an equals sign, %s, is quoted so zsh reads it as it is',
+    async (secret) => {
+        await saveSecretToEnvFile(secret);
+
+        expect(await readFile(envFilePath(), 'utf8')).toBe(`DB_PASSWORD='${secret}'\n`);
+    },
+);
+
+test('a .env file with a very long blank line is saved into without a long wait', async () => {
+    const blankLine = ' '.repeat(5000);
+    await writeFile(envFilePath(), `${blankLine}\nAPP_NAME=shop\n`);
+
+    const saved = await saveSecretToEnvFile('new');
+
+    expect(saved.exitCode).toBe(0);
+    expect(await readFile(envFilePath(), 'utf8')).toBe(`${blankLine}\nAPP_NAME=shop\nDB_PASSWORD=new\n`);
+});
+
 describe('a secret no .env form can hold safely is kept in a private file instead', () => {
     test.each([
         ['a single quote and a command in $()', "it's $(touch PWNED)"],

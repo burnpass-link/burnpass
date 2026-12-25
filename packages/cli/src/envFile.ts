@@ -14,7 +14,7 @@ export class EnvFileIncompleteError extends Error {
     }
 }
 
-const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
+const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+,]*$/;
 const UNSAFE_IN_DOUBLE_QUOTES_PATTERN = /[$`"\\!]/;
 const readEnvFileContents = (path: string): Promise<string | null> =>
     readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {

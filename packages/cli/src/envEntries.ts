@@ -4,7 +4,7 @@ export interface EnvEntry {
     end: number;
 }
 
-const ENTRY_START_PATTERN = /(?![^\S\n]*#)([^\S\n]*(?:export[^\S\n]+)?)([^\n=]*?)[^\S\n]*=/y;
+const ENTRY_START_PATTERN = /(?![^\S\n]*#)([^\S\n]*(?:export[^\S\n]+)?)([^\n=]*)=/y;
 const LEADING_SPACES_PATTERN = /^[^\S\n]*/;
 const SPACE_PATTERN = /[^\S\n]/;
 const QUOTES = ["'", '"', '`'];
@@ -29,7 +29,7 @@ export const readEnvEntries = (contents: string): EnvEntry[] | null => {
             return null;
         }
 
-        entries.push({ key, start: lineStart + prefix.length, end });
+        entries.push({ key: key.trimEnd(), start: lineStart + prefix.length, end });
         lineStart = findLineEnd(contents, end) + 1;
     }
 
