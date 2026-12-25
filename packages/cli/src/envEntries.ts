@@ -5,9 +5,8 @@ export interface EnvEntry {
 }
 
 const ENTRY_START_PATTERN = /(?![^\S\n]*#)([^\S\n]*(?:export[^\S\n]+)?)([^\n=]*?)[^\S\n]*=/y;
-const SPACES_PATTERN = /[^\S\n]*/y;
-const TRAILING_COMMENT_PATTERN = /([^\S\n]+#.*)?[^\S\n]*$/;
-const BLANK_OR_COMMENT_PATTERN = /^([^\S\n]+#.*)?[^\S\n]*$/;
+const LEADING_SPACES_PATTERN = /^[^\S\n]*/;
+const SPACE_PATTERN = /[^\S\n]/;
 const QUOTES = ["'", '"', '`'];
 
 export const readEnvEntries = (contents: string): EnvEntry[] | null => {
@@ -38,72 +37,40 @@ export const readEnvEntries = (contents: string): EnvEntry[] | null => {
 };
 
 const findEntryEnd = (contents: string, valueStart: number): number | null => {
-    SPACES_PATTERN.lastIndex = valueStart;
-    const quoteStart = valueStart + SPACES_PATTERN.exec(contents)![0].length;
-
-    return QUOTES.includes(contents[quoteStart])
-        ? findQuotedEntryEnd(contents, quoteStart)
-        : findUnquotedEntryEnd(contents, valueStart);
-};
-
-const findUnquotedEntryEnd = (contents: string, valueStart: number): number | null => {
-    const line = contents.slice(valueStart, findLineEnd(contents, valueStart));
-    const value = line.slice(0, line.search(TRAILING_COMMENT_PATTERN));
-
-    return leavesQuoteOpen(value) ? null : valueStart + value.length;
-};
-
-const findQuotedEntryEnd = (contents: string, quoteStart: number): number | null => {
-    const quote = contents[quoteStart];
-    const nodeClosingQuote = contents.indexOf(quote, quoteStart + 1);
-    const shellClosingQuote = quote === "'" ? nodeClosingQuote : findUnescapedQuote(contents, quote, quoteStart + 1);
-    const isClosingQuoteCertain =
-        nodeClosingQuote !== -1 &&
-        shellClosingQuote !== -1 &&
-        !contents.slice(nodeClosingQuote, shellClosingQuote).includes('\n');
-
-    if (!isClosingQuoteCertain) {
-        return null;
-    }
-
-    const lineEnd = findLineEnd(contents, shellClosingQuote);
-    const rest = contents.slice(shellClosingQuote + 1, lineEnd);
-
-    if (BLANK_OR_COMMENT_PATTERN.test(rest)) {
-        return shellClosingQuote + 1;
-    }
-
-    return leavesQuoteOpen(rest) ? null : lineEnd - (rest.endsWith('\r') ? 1 : 0);
-};
-
-const leavesQuoteOpen = (text: string): boolean => {
+    const quoteStart = valueStart + LEADING_SPACES_PATTERN.exec(contents.slice(valueStart))![0].length;
     let openQuote: string | null = null;
+    let openedAt = valueStart;
+    let index = valueStart;
 
-    for (let index = 0; index < text.length; index++) {
-        const character = text[index];
+    for (; index < contents.length; index++) {
+        const character = contents[index];
 
-        if (character === '\\' && openQuote !== "'") {
+        if (character === '\n') {
+            if (openQuote === null) {
+                break;
+            }
+
+            const runsOnToItsClosingQuote =
+                openedAt === quoteStart && contents.indexOf(openQuote, quoteStart + 1) > index;
+
+            if (!runsOnToItsClosingQuote) {
+                return null;
+            }
+        } else if (character === '\\' && openQuote === null && (contents[index + 1] ?? '\n') === '\n') {
+            return null;
+        } else if (character === '\\' && openQuote !== "'" && contents[index + 1] !== '\n') {
             index++;
         } else if (character === openQuote) {
             openQuote = null;
         } else if (openQuote === null && QUOTES.includes(character)) {
             openQuote = character;
+            openedAt = index;
+        } else if (openQuote === null && character === '#' && SPACE_PATTERN.test(contents[index - 1])) {
+            break;
         }
     }
 
-    return openQuote !== null;
-};
-
-const findUnescapedQuote = (contents: string, quote: string, from: number): number => {
-    for (let index = from; index < contents.length; index++) {
-        if (contents[index] === '\\') {
-            index++;
-        } else if (contents[index] === quote) {
-            return index;
-        }
-    }
-
-    return -1;
+    return openQuote === null ? valueStart + contents.slice(valueStart, index).trimEnd().length : null;
 };
 
 const findLineEnd = (contents: string, from: number): number => {

@@ -139,6 +139,8 @@ describe('a .env file that cannot be changed safely is left as it is and the sec
         ['has an unclosed quote on another key', 'OTHER="never closed\nAPP_NAME=shop\n'],
         ['has a quoted value that only looks closed early', 'OTHER="first \\"x\\"\nsecond"\nDB_PASSWORD=old\n'],
         ['has stray apostrophes around the key', "NOTE=it's\nDB_PASSWORD=old\nOTHER=don't\n"],
+        ['has a line that runs on with a backslash', 'ROOT=C:\\dir\\\nAPP_NAME=shop\n'],
+        ['ends with a backslash', 'ROOT=C:\\dir\\'],
     ])('a file that %s', async (_, contents) => {
         await writeFile(envFilePath(), contents);
 
