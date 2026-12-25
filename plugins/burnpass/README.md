@@ -25,7 +25,7 @@ Claude works with the link. The secret goes straight from your file into the lin
 
 ## Good to know
 
-- Chat apps that preview links can use up a one-time link. Send it by email or somewhere without previews.
+- Link previews only load a page with a button, so they don't use a link. A scanner that clicks buttons could, so add a passphrase for anything important.
 - Revealing a link uses it up, so don't ask Claude to check a link you meant to pass on.
 - If you want a passphrase on a secret, type it in your own terminal. Claude would otherwise see it.
 
