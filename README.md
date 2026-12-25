@@ -28,7 +28,7 @@ claude plugin marketplace add burnpass-link/burnpass
 claude plugin install burnpass@burnpass
 ```
 
-For other AI tools, the CLI also runs as a local MCP server. See [Using it with AI agents](packages/cli#as-an-mcp-server).
+For other AI tools, the CLI also runs as a local MCP server. See [Using it with AI agents](packages/cli#as-an-mcp-server). Its tools are listed [on Glama](https://glama.ai/mcp/servers/burnpass-link/burnpass).
 
 ## Working on this repo
 
