@@ -126,6 +126,23 @@ const openEnvFile = async (path: string): Promise<{ handle: FileHandle; wasCreat
     return { handle: created, wasCreatedHere: true };
 };
 
+const buildContentsOrRemoveNewFile = async (
+    buildContents: () => string,
+    handle: FileHandle,
+    path: string,
+    wasCreatedHere: boolean,
+): Promise<string> => {
+    try {
+        return buildContents();
+    } catch (error) {
+        if (wasCreatedHere) {
+            await removeEmptyOrPartialFile(handle, path);
+        }
+
+        throw error;
+    }
+};
+
 export const saveToCheckedEnvFile = async (
     path: string,
     key: string,
@@ -139,22 +156,27 @@ export const saveToCheckedEnvFile = async (
 
         const existingContents = wasCreatedHere ? null : await handle.readFile('utf8');
 
-        await overwrite(handle, buildEnvFileContents(existingContents ?? '', key, revealedText)).catch(
-            async (error: unknown) => {
-                if (existingContents === null) {
-                    await removeEmptyOrPartialFile(handle, path);
-                    throw error;
-                }
-
-                const wasPutBack = await overwrite(handle, existingContents).then(
-                    () => true,
-                    () => false,
-                );
-                const isUnchanged = wasPutBack || (await readWhole(handle).catch(() => null)) === existingContents;
-
-                throw isUnchanged ? error : new EnvFileIncompleteError(path);
-            },
+        const updatedContents = await buildContentsOrRemoveNewFile(
+            () => buildEnvFileContents(existingContents ?? '', key, revealedText),
+            handle,
+            path,
+            wasCreatedHere,
         );
+
+        await overwrite(handle, updatedContents).catch(async (error: unknown) => {
+            if (existingContents === null) {
+                await removeEmptyOrPartialFile(handle, path);
+                throw error;
+            }
+
+            const wasPutBack = await overwrite(handle, existingContents).then(
+                () => true,
+                () => false,
+            );
+            const isUnchanged = wasPutBack || (await readWhole(handle).catch(() => null)) === existingContents;
+
+            throw isUnchanged ? error : new EnvFileIncompleteError(path);
+        });
     } finally {
         await handle.close();
     }

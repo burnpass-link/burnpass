@@ -1,6 +1,6 @@
 {
     "name": "burnpass",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "description": "Share a password through a burnpass.link one-time link from your terminal or your AI tools. Encrypts on your machine, so the server only sees ciphertext.",
     "keywords": [
         "burnpass",

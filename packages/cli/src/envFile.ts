@@ -2,7 +2,11 @@ import { lstat, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 
+import { readEnvEntries, type EnvEntry } from './envEntries.ts';
+
 class UnquotableEnvValueError extends Error {}
+
+class UnsafeEnvFileChangeError extends Error {}
 
 export class EnvFileIncompleteError extends Error {
     constructor(readonly path: string) {
@@ -11,6 +15,7 @@ export class EnvFileIncompleteError extends Error {
 }
 
 const PLAIN_ENV_VALUE_PATTERN = /^[A-Za-z0-9_\-.:/@+=,]*$/;
+const UNSAFE_IN_DOUBLE_QUOTES_PATTERN = /[$`"\\!]/;
 const readEnvFileContents = (path: string): Promise<string | null> =>
     readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
@@ -44,16 +49,51 @@ export const saveToEnvFile = async (path: string, key: string, revealedText: str
 };
 
 export const buildEnvFileContents = (existingContents: string, key: string, revealedText: string): string => {
-    const lines = existingContents === '' ? [] : existingContents.replace(/\n$/, '').split('\n');
-    const assignment = formatEnvAssignment(key, revealedText);
-    const keyAssignmentPattern = new RegExp(`^\\s*(export\\s+)?${escapeRegExp(key)}\\s*=`);
-    const hasKey = lines.some((line) => keyAssignmentPattern.test(line));
-    const updatedLines = hasKey
-        ? lines.map((line) => (keyAssignmentPattern.test(line) ? assignment : line))
-        : [...lines, assignment];
+    const entries = readEnvEntries(existingContents);
 
-    return `${updatedLines.join('\n')}\n`;
+    if (entries === null) {
+        throw new UnsafeEnvFileChangeError();
+    }
+
+    const assignment = `${key}=${quoteForEnvFile(revealedText)}`;
+    const replacedEntries = entries.filter((entry) => entry.key === key);
+    const updatedContents =
+        replacedEntries.length > 0
+            ? replaceEntries(existingContents, replacedEntries, assignment)
+            : appendLine(existingContents, assignment);
+
+    if (!isOnlyKeyChanged(existingContents, updatedContents, key, revealedText)) {
+        throw new UnsafeEnvFileChangeError();
+    }
+
+    return updatedContents;
 };
+
+const replaceEntries = (contents: string, entries: EnvEntry[], assignment: string): string => {
+    return entries.reduceRight(
+        (updated, { start, end }) => `${updated.slice(0, start)}${assignment}${updated.slice(end)}`,
+        contents,
+    );
+};
+
+const appendLine = (contents: string, line: string): string => {
+    const separator = contents === '' || contents.endsWith('\n') ? '' : '\n';
+
+    return `${contents}${separator}${line}\n`;
+};
+
+const isOnlyKeyChanged = (before: string, after: string, key: string, revealedText: string): boolean => {
+    const variablesBefore = readEnvVariables(before);
+    const variablesAfter = readEnvVariables(after);
+    const otherKeys = Object.keys({ ...variablesBefore, ...variablesAfter }).filter((name) => name !== key);
+
+    return (
+        variablesAfter[key] === revealedText &&
+        otherKeys.every((name) => variablesBefore[name] === variablesAfter[name])
+    );
+};
+
+const readEnvVariables = (contents: string) => parseEnv(contents.replace(/^\uFEFF/, ''));
 
 const MAX_LINKS_TO_FOLLOW = 10;
 
@@ -73,25 +113,16 @@ const findFileBehindLinks = async (path: string): Promise<string> => {
     return current;
 };
 
-const formatEnvAssignment = (key: string, revealedText: string): string => {
-    const isPlain = PLAIN_ENV_VALUE_PATTERN.test(revealedText);
-    const quotedTexts = [
-        ...(isPlain ? [revealedText] : []),
-        `'${revealedText}'`,
-        `"${revealedText.replace(/\n/g, '\\n')}"`,
-        `\`${revealedText}\``,
-    ];
-    const assignment = quotedTexts
-        .map((quotedText) => `${key}=${quotedText}`)
-        .find((candidate) => parseEnv(candidate)[key] === revealedText);
-
-    if (!assignment) {
-        throw new UnquotableEnvValueError();
+const quoteForEnvFile = (revealedText: string): string => {
+    if (PLAIN_ENV_VALUE_PATTERN.test(revealedText)) {
+        return revealedText;
+    }
+    if (!revealedText.includes("'")) {
+        return `'${revealedText}'`;
+    }
+    if (!UNSAFE_IN_DOUBLE_QUOTES_PATTERN.test(revealedText)) {
+        return `"${revealedText}"`;
     }
 
-    return assignment;
-};
-
-const escapeRegExp = (text: string): string => {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    throw new UnquotableEnvValueError();
 };
