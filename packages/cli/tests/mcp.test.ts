@@ -573,3 +573,29 @@ test('cancel_secret_request does not describe how a reply is opened', async () =
     expect(cancel).not.toContain('The reply can only be opened');
     expect(save).toContain('The reply can only be opened');
 });
+
+const saveReplyToEnvFile = async (reply: string) => {
+    const requested = await callTool('request_secret', { label: 'Deploy key' });
+    const secretRequestId = await replyTo(findLink(requested.text, 'Request link'), reply);
+
+    return callTool('save_reply_to_file', { secret_request_id: secretRequestId, path: '.env', key: 'DEPLOY_KEY' });
+};
+
+test('a reply replaces a value that covers several lines and leaves the other keys', async () => {
+    await writeFile(join(projectFolder, '.env'), 'DEPLOY_KEY="old-first\nold-second"\nAPP_NAME=shop\n');
+
+    const saved = await saveReplyToEnvFile('new $(touch PWNED)');
+
+    expect(saved.isError).toBe(false);
+    expect(await readFile(join(projectFolder, '.env'), 'utf8')).toBe(
+        "DEPLOY_KEY='new $(touch PWNED)'\nAPP_NAME=shop\n",
+    );
+});
+
+test('a reply that no .env form can hold safely leaves no new .env file', async () => {
+    const saved = await saveReplyToEnvFile("it's $(touch PWNED)");
+
+    expect(saved.isError).toBe(true);
+    expect(saved.text).toContain("Couldn't save the secret to .env. It's been saved to ");
+    expect(await readdir(projectFolder)).toEqual([]);
+});
