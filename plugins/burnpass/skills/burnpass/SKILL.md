@@ -38,7 +38,7 @@ Add `--expires 1h`, `1d`, `3d` or `7d`. The default is `1d`. Use a shorter expir
 
 Give the user the link and remind them:
 
-- It opens once. Chat apps that preview links can use it up, so sending it in a message without a preview, or by email, is safer.
+- It opens once. Link previews only load a page with a button, so they don't use the link. A scanner that clicks buttons could, so add a passphrase.
 - They can destroy it before it's opened with `burnpass destroy "<link or secret id>"`. That only works on the computer that shared it.
 
 ### Passphrases

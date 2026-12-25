@@ -1,5 +1,11 @@
 # BurnPass tools
 
+You need to give an AI agent a key, or get one from a teammate, but you don't want it pasted into a chat. BurnPass moves it through a one-time link and a file.
+
+```bash
+npx burnpass
+```
+
 Open source tools for [burnpass.link](https://burnpass.link), the site for sharing a password through a link that works once.
 
 Everything here encrypts on your own machine. The BurnPass server only ever stores ciphertext, and the keys travel after the `#` in a link, which browsers never send to a server.

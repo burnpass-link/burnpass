@@ -2,7 +2,7 @@
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
     "name": "io.github.burnpass-link/burnpass",
     "title": "BurnPass",
-    "description": "Share secrets as one-time burnpass.link links, encrypted on your machine so the AI never sees them.",
+    "description": "Share secrets as one-time burnpass.link links, encrypted on your machine.",
     "websiteUrl": "https://burnpass.link/developers",
     "repository": {
         "url": "https://github.com/burnpass-link/burnpass",
